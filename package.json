@@ -1,0 +1,45 @@
+{
+  "name": "@rajadebnath/route-scan",
+  "version": "1.0.0",
+  "description": "Zero-config CLI to scan Express.js projects and generate Postman collections instantly.",
+  "type": "module",
+  "main": "src/index.js",
+  "bin": {
+    "route-scan": "bin/cli.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "start": "node bin/cli.js"
+  },
+  "keywords": [
+    "postman",
+    "express",
+    "routes",
+    "cli",
+    "api",
+    "generator",
+    "rest",
+    "nodejs"
+  ],
+  "author": "Raja Debnath <raja.debnath.dev@gmail.com> (https://github.com/Raja-Debnath)",
+  "license": "MIT",
+  "dependencies": {
+    "glob": "^11.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Raja-Debnath/route-scan.git"
+  },
+  "homepage": "https://github.com/Raja-Debnath/route-scan#readme",
+  "bugs": {
+    "url": "https://github.com/Raja-Debnath/route-scan/issues"
+  }
+}
