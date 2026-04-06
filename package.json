@@ -1,5 +1,5 @@
 {
-  "name": "@rajadebnath/route-scan",
+  "name": "@raja-debnath/route-scan",
   "version": "1.0.0",
   "description": "Zero-config CLI to scan Express.js projects and generate Postman collections instantly.",
   "type": "module",
