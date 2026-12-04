@@ -1,0 +1,13 @@
+{
+  "routes": [
+    {
+      "method": "ALL",
+      "path": "/webhook"
+    },
+    {
+      "method": "ALL",
+      "path": "/events"
+    }
+  ],
+  "forbidden": []
+}

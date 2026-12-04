@@ -1,0 +1,13 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/admin/stats"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/users/:id/ban"
+    }
+  ],
+  "forbidden": []
+}

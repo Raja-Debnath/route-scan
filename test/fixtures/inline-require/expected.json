@@ -1,0 +1,13 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/ping"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/echo"
+    }
+  ],
+  "forbidden": []
+}

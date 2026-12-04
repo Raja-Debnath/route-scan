@@ -2,58 +2,18 @@
 // Copyright (c) 2025 Raja Debnath (https://github.com/Raja-Debnath)
 // MIT License
 
-import { cap } from "../utils/helpers.js";
+import { isAuthLikeRoute } from "../utils/helpers.js";
+import { requestNameFor } from "./request-name.js";
 
-// ── Request naming ────────────────────────────────────────────────────────────
-
-const AUTH_ACTIONS = /^(register|login|logout|refresh|verify|signup|signin|signout|forgot|reset)$/i;
-
-function toRequestName(method, routePath) {
-  const segments = routePath
-    .replace(/^\/+/, "")
-    .split("/")
-    .filter(s => s && s !== "api" && s !== "v1" && s !== "v2" && s !== "v3");
-
-  const statics  = segments.filter(s => !s.startsWith(":"));
-  const params   = segments.filter(s => s.startsWith(":")).map(s => s.slice(1));
-  const resource = cap(statics[statics.length - 1] || "");
-  const parent   = cap(statics[statics.length - 2] || "");
-  const paramName = params.length ? cap(params[params.length - 1]) : "";
-  const hasParam  = params.length > 0;
-  const isNested  = statics.length >= 2;
-
-  switch (method) {
-    case "GET":
-      if (hasParam && isNested) return `Get ${parent} ${resource}`;
-      if (hasParam)             return `Get ${resource} By ${paramName}`;
-      if (isNested)             return `Get ${parent} ${resource}`;
-      return `Get All ${resource}`;
-
-    case "POST":
-      if (AUTH_ACTIONS.test(statics[statics.length - 1]))
-        return cap(statics[statics.length - 1]);
-      return `Create ${hasParam && isNested ? parent + " " : ""}${resource}`;
-
-    case "PUT":
-      return `Update ${resource}${hasParam ? " By " + paramName : ""}`;
-
-    case "PATCH":
-      if (isNested) return `Update ${parent} ${resource}`;
-      return `Patch ${resource}${hasParam ? " By " + paramName : ""}`;
-
-    case "DELETE":
-      return `Delete ${resource}${hasParam ? " By " + paramName : ""}`;
-
-    default:
-      return `${cap(method)} ${resource}`;
-  }
-}
-
-// ── URL builder ───────────────────────────────────────────────────────────────
+// ── URL builder ──────────────────────────────────────────────────────────────
 
 function buildPostmanUrl(routePath) {
-  const segments     = routePath.replace(/^\/+/, "").split("/").filter(Boolean);
-  const pathSegments = segments.map(s => s.startsWith(":") ? `{{${s.slice(1)}}}` : s);
+  const pathSegments = routePath
+    .replace(/^\/+/, "")
+    .split("/")
+    .filter(Boolean)
+    .map(s => s.startsWith(":") ? `{{${s.slice(1)}}}` : s);
+
   return {
     raw:  `{{baseUrl}}${routePath.replace(/:([a-zA-Z_]+)/g, "{{$1}}")}`,
     host: ["{{baseUrl}}"],
@@ -61,17 +21,53 @@ function buildPostmanUrl(routePath) {
   };
 }
 
+// ── Auth ──────────────────────────────────────────────────────────────────────
+
+const BEARER_AUTH = {
+  type: "bearer",
+  bearer: [{ key: "token", value: "{{token}}", type: "string" }],
+};
+
+const NO_AUTH = { type: "noauth" };
+
+/**
+ * Auth for a single request.
+ * Public auth endpoints get noauth — a login call must not send an empty bearer.
+ */
+function authForRoute(routePath) {
+  return isAuthLikeRoute(routePath) ? NO_AUTH : BEARER_AUTH;
+}
+
+// ── Body ──────────────────────────────────────────────────────────────────────
+
+/**
+ * Raw JSON body, only when a schema was actually resolved.
+ * Nothing is invented: an unresolved schema produces no body key at all.
+ */
+function buildRequestBody(route) {
+  const example = route.body?.example;
+  if (!example) return undefined;
+
+  return {
+    mode: "raw",
+    raw: JSON.stringify(example, null, 2),
+    options: { raw: { language: "json" } },
+  };
+}
+
 // ── Collection builder ────────────────────────────────────────────────────────
 
 /**
  * Build a Postman Collection v2.1 JSON object from scanned routes.
- * @param {string} projectName
- * @param {Array<{ method, fullPath, folder }>} routes
- * @returns {object} Postman collection
+ * @param {string}   projectName
+ * @param {Array<{ method, fullPath, folder, body? }>} routes
+ * @param {object}   [opts]
+ * @param {string}   [opts.baseUrl]   - Override default baseUrl (e.g. "http://localhost:8080")
+ * @param {string[]} [opts.allParams] - Pre-computed path param names to avoid duplicate regex work
  */
-export function buildPostmanCollection(projectName, routes) {
-  // Collect all unique path params across all routes
-  const allParams = [
+export function buildPostmanCollection(projectName, routes, opts = {}) {
+  const baseUrl   = opts.baseUrl  || "http://localhost:3000";
+  const allParams = opts.allParams || [
     ...new Set(
       routes.flatMap(r =>
         (r.fullPath.match(/:([a-zA-Z_]+)/g) || []).map(p => p.slice(1))
@@ -80,12 +76,10 @@ export function buildPostmanCollection(projectName, routes) {
   ];
 
   const variables = [
-    { key: "baseUrl", value: "http://localhost:3000", type: "string" },
-    { key: "token",   value: "",                      type: "string" },
+    { key: "baseUrl", value: baseUrl, type: "string" },
+    { key: "token",   value: "",      type: "string" },
     ...allParams.map(p => ({ key: p, value: "", type: "string" })),
   ];
-
-  const authHeader = [{ key: "Authorization", value: "Bearer {{token}}", type: "text" }];
 
   // Group routes by folder
   const byFolder = {};
@@ -96,21 +90,29 @@ export function buildPostmanCollection(projectName, routes) {
 
   const item = Object.entries(byFolder).map(([folderName, folderRoutes]) => ({
     name: folderName,
-    item: folderRoutes.map(r => ({
-      name:    toRequestName(r.method, r.fullPath),
-      request: {
+    item: folderRoutes.map(r => {
+      const request = {
         method: r.method,
-        header: authHeader,
         url:    buildPostmanUrl(r.fullPath),
-      },
-      response: [],
-    })),
+        auth:   authForRoute(r.fullPath),
+      };
+
+      const body = buildRequestBody(r);
+      if (body) request.body = body;
+
+      return {
+        name:    requestNameFor(r.method, r.fullPath),
+        request,
+        response: [],
+      };
+    }),
   }));
 
   return {
     info: {
-      name:   projectName,
-      schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+      name:        projectName,
+      description: `Generated by route-scan — https://github.com/Raja-Debnath/route-scan\nRegenerate with: route-scan .`,
+      schema:      "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     variable: variables,
     item,

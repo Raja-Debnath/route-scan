@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest a capability the scanner should have.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the situation, not the solution.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like the tool to do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: offline
+    attributes:
+      label: Can it work fully offline?
+      description: The tool makes no network requests and has no account. Does the proposal keep that true?
+    validations:
+      required: true

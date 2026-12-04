@@ -1,0 +1,43 @@
+name: Bug report
+description: The scanner missed a route, produced a wrong artifact, or crashed.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: route-scan version
+      description: Output of `route-scan --version`
+    validations:
+      required: true
+
+  - type: dropdown
+    id: framework
+    attributes:
+      label: Framework
+      options: [Express, NestJS, Other]
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      description: What route should have been found, or what should the artifact look like?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: The output you got, and the code that produced it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: minimal
+    attributes:
+      label: Smallest code that reproduces it
+      description: A few lines of route registration is ideal — the smaller, the faster the fix.
+    validations:
+      required: true

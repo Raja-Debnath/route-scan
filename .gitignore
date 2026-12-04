@@ -1,3 +1,10 @@
 node_modules
 scan.js
 scan2postman.js
+
+# Generated output from route-scan
+route-scanner/
+route-scan-output/
+
+# Packaged tarballs
+*.tgz

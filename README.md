@@ -1,197 +1,260 @@
 # route-scan
 
-> Zero-config CLI to scan Express.js projects and generate Postman collections instantly — no API keys, no config files, no manual work.
+Find the API routes in your **Express** or **NestJS** project and generate ready-to-use API artifacts — Postman collection, Bruno collection, OpenAPI 3.1 spec, curl/httpie script — with request bodies read from your own schemas.
 
-**by Raja Debnath** · [github.com/Raja-Debnath](https://github.com/Raja-Debnath) · MIT License
+It also tells you **what changed** in your API between two points in git history, offline.
+
+No config file. No spec to maintain. No account. No network calls. Runs entirely on your machine.
+
+```bash
+npx @raja-debnath/route-scan
+```
+
+```
+ ██████╗  ██████╗ ██╗   ██╗████████╗███████╗    ███████╗ ██████╗ █████╗ ███╗   ██╗
+ ██╔══██╗██╔═══██╗██║   ██║╚══██╔══╝██╔════╝    ██╔════╝██╔════╝██╔══██╗████╗  ██║
+ ██████╔╝██║   ██║██║   ██║   ██║   █████╗      ███████╗██║     ███████║██╔██╗ ██║
+ ██╔══██╗██║   ██║██║   ██║   ██║   ██╔══╝      ╚════██║██║     ██╔══██║██║╚██╗██║
+ ██║  ██║╚██████╔╝╚██████╔╝   ██║   ███████╗    ███████║╚██████╗██║  ██║██║ ╚████║
+ ╚═╝  ╚═╝ ╚═════╝  ╚═════╝    ╚═╝   ╚══════╝    ╚══════╝ ╚═════╝╚═╝  ╚═╝╚═╝  ╚═══╝
+```
 
 ---
 
-## What it does
+## Why
 
-Point it at any Express.js project. It scans all your route files, detects prefixes from `app.use()` automatically, and generates a ready-to-import Postman Collection v2.1 JSON in seconds.
+You wrote the routes. You already know what they are. But your teammates don't — so you hand-write a Postman collection, then a Bruno collection, then an OpenAPI spec, and they drift out of date within a week.
 
-No config. No hardcoded file names. Works with any project structure.
+`route-scan` reads your source instead. It parses the AST, follows the import graph, rebuilds the mount tree, and emits artifacts that match the code.
+
+**Measured accuracy on the fixture suite: 100% precision, 100% recall (36/36 routes across 16 fixtures).** Run `npm run benchmark` in this repo to reproduce it. CI fails the build below 0.95 precision or 0.90 recall.
 
 ---
 
 ## Install
 
-> **Note:** This package is hosted on GitHub Packages. You need a GitHub Personal Access Token with `read:packages` scope to install it.
-
-**Step 1 — Create a GitHub PAT**
-
-Go to `github.com` → Settings → Developer Settings → Personal Access Tokens → Tokens (classic) → Generate new token
-
-Check: ✅ `read:packages`
-
-**Step 2 — Add token to your `~/.npmrc`**
-
 ```bash
-echo "//npm.pkg.github.com/:_authToken=YOUR_GITHUB_TOKEN" >> ~/.npmrc
-echo "@raja-debnath:registry=https://npm.pkg.github.com" >> ~/.npmrc
-```
+# run without installing
+npx @raja-debnath/route-scan
 
-**Step 3 — Install globally**
-
-```bash
+# or install globally
 npm install -g @raja-debnath/route-scan
 ```
+
+Requires Node.js 18.3 or newer. No GitHub token, no login, no API key.
 
 ---
 
 ## Usage
 
+```bash
+route-scan [path] [options]
 ```
-route-scan [path] [flags]
-```
 
-| Argument | Description | Default |
-|----------|-------------|---------|
-| `path`   | Path to your Express.js project root | `.` (current directory) |
-| `--list` | List all routes as text instead of generating Postman JSON | off |
+| Flag | Description |
+|---|---|
+| `-f, --format <fmt>` | `postman` (default), `list`, `bruno`, `openapi`, `curl`, `httpie` |
+| `-l, --list` | Shorthand for `--format list` |
+| `-o, --out <dir>` | Output directory (default: `./route-scan-output`) |
+| `-p, --port <n>` | Port for `{{baseUrl}}` (default: `3000`) |
+| `--base-url <url>` | Full base URL, overrides `--port` |
+| `--json` | Machine-readable route list on stdout, writes no files |
+| `--no-bodies` | Skip request-body inference |
+| `--include-optional` | Include optional fields in generated bodies |
+| `-q, --quiet` | Suppress progress output |
+| `-v, --verbose` | Per-file progress output |
+| `-h, --help` | Show help |
+| `-V, --version` | Print the version |
 
----
+Exit codes: `0` ok · `1` runtime failure · `2` usage error · `3` breaking changes found (with `--fail-on-breaking`).
 
-## Commands
-
-### Generate Postman Collection (default)
+### Examples
 
 ```bash
-route-scan .
-route-scan /path/to/your/project
-```
+# Postman collection (default)
+route-scan ./my-api
 
-Scans your project, detects all routes and prefixes, generates a Postman Collection JSON.
+# Bruno collection — one .bru file per request
+route-scan --format bruno
 
-**Output location:**
-```
-your-project/
-└── route-scanner/
-    └── your-project.postman_collection.json
-```
+# OpenAPI 3.1 spec
+route-scan --format openapi --out ./docs
 
-**Terminal output:**
-```
- ROUTE SCAN
- by Raja Debnath · github.com/Raja-Debnath/route-scan · v1.0.0
+# Runnable curl script
+route-scan --format curl --port 8080
+route-scan --format httpie
 
-🔍  Scanning: /home/raja/Desktop/debnath-ops/server
+# Just the route list
+route-scan --list
 
-  ✅  src/app.js — 2 route(s)
-  ✅  src/shared/auth/auth.routes.js — 2 route(s)
-  ✅  src/shared/customers/customers.routes.js — 3 route(s)
-  ✅  src/saiamrit/orders/orders.routes.js — 6 route(s)
-  ✅  src/saiamrit/menu/menu.routes.js — 6 route(s)
-  ✅  src/saiamrit/inventory/inventory.routes.js — 10 route(s)
-  ...
+# Feed another tool
+route-scan --json | jq '.routes[] | "\(.method) \(.fullPath)"'
 
-📦  Total routes : 50
-📁  Folders      : Auth, Customers, Orders, Menu, Inventory, Dashboard ...
-🔑  Variables    : baseUrl, token, id, orderId, staffId, businessId ...
-✅  Saved        : /your-project/route-scanner/your-project.postman_collection.json
-
-👉  Postman → Import → set {{baseUrl}} + {{token}} in Variables tab
+# What changed in my API?
+route-scan diff
+route-scan diff --base main --json
+route-scan diff --fail-on-breaking     # exit 3 on breaking changes
 ```
 
 ---
 
-### List routes as text
+## Output
 
-```bash
-route-scan . --list
-route-scan /path/to/your/project --list
-```
+Files land in `./route-scan-output/` by default — never inside the scanned project. Use `--out` to change that.
 
-Lists all routes grouped by file. Also saves a `.routes.txt` with a ready-made AI prompt at the bottom — paste into ChatGPT or Claude to generate a custom collection.
+| Format | Files |
+|---|---|
+| `postman` | `<project>.postman_collection.json` |
+| `bruno` | `bruno/collection.bru`, `bruno/environments/local.bru`, one `.bru` per request |
+| `openapi` | `<project>.openapi.json` |
+| `curl` / `httpie` | `<project>.curl.sh` / `<project>.httpie.sh` (executable) |
+| `list` | `<project>.routes.txt` |
 
-**Output location:**
-```
-your-project/
-└── route-scanner/
-    └── your-project.routes.txt
-```
+Every artifact carries a `Generated by route-scan` footer with the regenerate command.
 
----
+### Request bodies from your own code
 
-## What's inside the Postman Collection
+Bodies are read from the schemas already in your project — Zod, Joi, TypeScript DTOs, JSON Schema literals. Values are type-derived placeholders, never fake personal data.
 
-- ✅ Folders grouped by resource — `Auth`, `Orders`, `Menu`, `Inventory` etc.
-- ✅ Smart request names — `Get All Orders`, `Get Order By Id`, `Update Order Status`, `Login`, `Register`
-- ✅ Path params auto-converted — `:id` → `{{id}}`, `:orderId` → `{{orderId}}`
-- ✅ `Authorization: Bearer {{token}}` header pre-attached on every request
-- ✅ Collection variables pre-registered — `baseUrl`, `token`, and all path params
-- ✅ Clean and minimal — no test scripts, no pre-request scripts, no dummy body data
-
----
-
-## Import into Postman
-
-1. Run `route-scan .` inside your project
-2. Open Postman → **Import** → select `route-scanner/[projectname].postman_collection.json`
-3. Go to the collection → **Variables** tab
-4. Set `baseUrl` → `http://localhost:3000` (or your port)
-5. After login, paste your JWT into `token`
-6. All routes ready to test ✅
-
----
-
-## Supported project structures
-
-Works regardless of:
-- **Folder structure** — flat, `src/`, `server/src/`, nested, monorepo
-- **Entry file name** — `app.js`, `server.js`, `main.js`, `bootstrap.js`, any name works
-- **Module system** — ESM (`import`) or CommonJS (`require`)
-- **Route style** — `router.get()` standard and `router.route().get().post()` chained
-
-**Automatically ignored:** `node_modules`, `dist`, `build`, `generated`, minified files, test files, `.d.ts` type files, bundled frontend assets.
-
----
-
-## Known Limitations
-
-**1. Similar GET routes may share a name**
-
-```
-GET  /api/users        →  "Get All Users"
-GET  /api/users/:id    →  "Get Users By Id"
-```
-Names are generated from path heuristics — they may not always be perfect. URLs in Postman will always be correct regardless. Rename manually after import if needed.
-
-**2. Prefix detection via `app.use()`**
-
-Works for standard patterns like:
 ```js
-app.use('/api/orders', orderRouter)
+const CreateUserSchema = z.object({
+  name: z.string().min(2),
+  email: z.string().email(),
+  role: z.enum(["admin", "user"]),
+});
+
+// → { "name": "string", "email": "user@example.com", "role": "admin" }
 ```
-Dynamic or programmatic route registration may not be detected.
 
-**3. GitHub Packages requires auth to install**
+Every route carries a confidence marker: `high`, `medium`, `low` or `none`.
 
-Every user needs a GitHub token with `read:packages` to install. See the install steps above. This is a GitHub Packages limitation, not specific to this package.
+### What the tool will not do
 
-**4. Express.js only for now**
-
-TypeScript, Fastify, and Python/FastAPI support planned for future releases.
+- **No invented request bodies.** If your schema can't be resolved, no body is written — not a guess, not a placeholder.
+- **No invented response schemas.** `route-scan` has no static knowledge of what a handler returns, so OpenAPI operations get a plain `200`.
+- **No invented auth.** Public auth endpoints (`/login`, `/register`, `/verify`, …) get `noauth`; everything else gets a bearer token variable.
 
 ---
+
+## Supported patterns
+
+### Express
+
+```js
+app.get("/health", handler);                  // direct
+router.get("/:id", handler);                  // mounted router
+app.use("/api/users", userRouter);            // mounted router
+app.use("/v2", userRouter);                   // one router, two mounts → two routes
+router.route("/p").get(h).post(h);            // chained
+app.all("/webhook", handler);                 // ALL
+const app = express();                        // any local name
+```
+
+Imports are followed through every shape:
+
+```js
+import userRouter from "./routes/users";       // default import
+import { userRouter } from "./routes/users";   // named import
+const userRouter = require("./routes/users");  // require
+app.use("/api", require("./routes/users"));    // inline require
+export { userRouter as users };                // renamed export
+```
+
+### NestJS
+
+```ts
+@Controller("users")
+export class UsersController {
+  @Get() findAll() {}
+  @Get(":id") findOne() {}
+  @Post() create() {}
+}
+```
+
+- `@Controller("path")` base paths are applied.
+- `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@All`, `@Options`, `@Head` are detected.
+- `app.setGlobalPrefix("api")` is applied to every controller.
+- Controllers listed in a `@Module({ controllers: [...] })` are resolved.
+
+### TypeScript
+
+`.ts`, `.tsx`, `.jsx`, `.mjs`, `.cjs` are all parsed. TS type annotations on `express.Router()` are handled.
+
+---
+
+## Change detection
+
+`route-scan diff` compares your branch against `main` — at the merge base, so commits that landed on `main` after you branched are not reported as your changes.
+
+```
+API changes — main → HEAD (merge-base 4e47d1a)
+
+Breaking changes (2)
+  ✖  DELETE /api/users/:id — removed
+       route removed
+  ✖  GET /api/users/:userId — changed
+       parameter renamed (id → userId)
+
+Informational (1)
+  ·  GET /api/orders — added
+       route added
+
+Summary: 1 added, 1 removed, 1 changed — 2 breaking
+```
+
+It reports added and removed routes, renamed or re-counted path parameters, changed methods, added or removed body fields, changed body field types, changed query parameters, and changed auth requirements.
+
+The diff reads git refs directly — no checkout, no temp directory, no writes into your repository, and no network.
+
+---
+
+## Known limitations
+
+Documented honestly rather than hidden:
+
+- **Dynamic paths are skipped.** `app.get(\`/users/${id}\`, h)` cannot be statically resolved, so it is reported as skipped rather than guessed.
+- **Programmatic registration is not tracked.** `app[method](path, h)` in a loop, or a router built inside a factory function, may be missed.
+- **Globally mounted middleware is not traced.** `app.use(requireAuth)` protects every route below it, but the scanner only sees auth attached to a route's own registration.
+- **Response bodies are never inferred.** The scanner has no static knowledge of what a handler returns.
+
+---
+
+## How it works
+
+1. **Parse** — Babel parses every source file (JS, TS, JSX) into an AST. Files that fail to parse are recorded and skipped, never fatal.
+2. **Resolve** — the import graph maps each local name to the file that exports it, following default/named/namespace imports, `require()`, and re-export chains.
+3. **Compose** — the mount tree links routers to their parents. Each route is walked up the tree to build its full path. A router mounted twice yields two routes.
+4. **Emit** — builders turn the route list into the artifact format you asked for.
+
+The scanner uses a **receiver-identity check**: only calls on a real `express()` / `express.Router()` instance count as route registrations. This is what keeps `req.get("Referrer")`, `res.get("X-Foo")` and `axios.get("/x")` out of your route list.
+
+---
+
+## Development
+
+```bash
+npm install
+npm test          # unit + fixture accuracy tests
+npm run benchmark # per-fixture precision/recall table
+```
+
+The benchmark prints a table and exits non-zero if precision drops below 0.95 or recall below 0.90 — the same thresholds CI enforces.
+
+---
+
+## Documentation
+
+- [Quickstart](docs/quickstart.md)
+- [CLI reference](docs/cli.md)
+- [Supported patterns](docs/supported-patterns.md)
+- [Known failures](docs/known-failures.md) — what the tool does *not* do
 
 ## Roadmap
 
-- [ ] Improve GET route name disambiguation
-- [ ] TypeScript project support
-- [ ] Fastify support
-- [ ] Python / FastAPI support
-- [ ] `--port` flag to customize `baseUrl` port
-
----
-
-## Author
-
-**Raja Debnath** — Mumbai, India
-[github.com/Raja-Debnath](https://github.com/Raja-Debnath)
+See [ROADMAP.md](ROADMAP.md).
 
 ---
 
 ## License
 
-MIT © 2025 Raja Debnath
+MIT © [Raja Debnath](https://github.com/Raja-Debnath)

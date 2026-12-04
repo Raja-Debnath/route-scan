@@ -1,38 +1,67 @@
 {
   "name": "@raja-debnath/route-scan",
-  "version": "1.0.0",
-  "description": "Zero-config CLI to scan Express.js projects and generate Postman collections instantly.",
+  "version": "1.4.0",
+  "description": "Zero-config CLI that scans Express and NestJS projects and generates Postman, Bruno, OpenAPI and curl artifacts \u2014 no spec, no config, fully offline.",
   "type": "module",
   "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./package.json": "./package.json"
+  },
   "bin": {
     "route-scan": "bin/cli.js"
   },
   "files": [
     "bin/",
     "src/",
+    "docs/",
     "LICENSE",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "scripts": {
-    "start": "node bin/cli.js"
+    "start": "node bin/cli.js",
+    "test": "node --test test/*.test.js",
+    "benchmark": "node scripts/benchmark.mjs",
+    "lint": "node --check bin/cli.js && node --check src/index.js"
   },
   "keywords": [
     "postman",
+    "postman-collection",
+    "bruno",
+    "openapi",
+    "openapi-generator",
+    "swagger",
     "express",
+    "nestjs",
     "routes",
     "cli",
     "api",
+    "api-documentation",
+    "rest-client",
+    "contract-testing",
     "generator",
     "rest",
-    "nodejs"
+    "nodejs",
+    "typescript"
   ],
   "author": "Raja Debnath <raja.debnath.dev@gmail.com> (https://github.com/Raja-Debnath)",
   "license": "MIT",
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/Raja-Debnath"
+  },
   "dependencies": {
+    "@babel/parser": "^7.29.17",
+    "@babel/traverse": "^7.29.17",
+    "@babel/types": "^7.29.17",
     "glob": "^11.0.0"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=18.3.0"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "repository": {
     "type": "git",

@@ -1,0 +1,13 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/x"
+    },
+    {
+      "method": "GET",
+      "path": "/v2/x"
+    }
+  ],
+  "forbidden": []
+}
