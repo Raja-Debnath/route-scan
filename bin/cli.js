@@ -6,7 +6,7 @@
 import fs from "fs";
 import path from "path";
 
-import { scanProject } from "../src/parsers/express.js";
+import { scanProjectReport } from "../src/parsers/express.js";
 import { buildPostmanCollection } from "../src/builders/postman.js";
 import { buildBrunoCollection } from "../src/builders/bruno.js";
 import { buildOpenApiSpec } from "../src/builders/openapi.js";
@@ -44,6 +44,8 @@ API artifacts — no config file, no spec, no manual work. Runs fully offline.
       --no-bodies   Skip request-body inference
       --include-optional
                    Include optional fields in generated bodies
+      --no-orphans      Skip routers that no mount reaches (they are
+                   reported by default, flagged as unmounted)
   -q, --quiet       Suppress progress output
   -v, --verbose     Per-file progress output
 
@@ -130,13 +132,28 @@ async function run() {
     ? ({ file, count }) => console.log(`  ✅  ${file} — ${count} route(s)`)
     : undefined;
 
-  const includeBodies = flags["no-bodies"] ? false : (flags.bodies ?? true);
+  const includeBodies = flags.noBodies ? false : (flags.bodies ?? true);
 
-  const routes = await scanProject(resolvedProject, {
+  const report = await scanProjectReport(resolvedProject, {
     onProgress,
     includeBodies,
-    includeOptional: flags["include-optional"] ?? false,
+    includeOptional: flags.includeOptional,
+    skipOrphans: flags.skipOrphans,
   });
+
+  const routes = report.routes;
+
+  if (flags.verbose && report.skipped.length) {
+    console.log("\n  ⚠️   Skipped");
+    const counted = new Map();
+    for (const item of report.skipped) {
+      const key = item.reason;
+      counted.set(key, (counted.get(key) || 0) + 1);
+    }
+    for (const [reason, count] of counted) {
+      console.log(`       ${count} route(s) — ${reason}`);
+    }
+  }
 
   if (!routes.length) {
     console.error("❌  No routes found. Make sure this is an Express or NestJS project.\n");

@@ -1,0 +1,21 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/equals"
+    },
+    {
+      "method": "GET",
+      "path": "/users/:id"
+    },
+    {
+      "method": "GET",
+      "path": "/generic/:id"
+    },
+    {
+      "method": "POST",
+      "path": "/cast"
+    }
+  ],
+  "forbidden": []
+}

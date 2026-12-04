@@ -1,0 +1,32 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/users"
+    },
+    {
+      "method": "GET",
+      "path": "/api/users/shared"
+    },
+    {
+      "method": "GET",
+      "path": "/health"
+    },
+    {
+      "method": "GET",
+      "path": "/api/orphan"
+    }
+  ],
+  "forbidden": [
+    {
+      "method": "GET",
+      "path": "/orphan"
+    }
+  ],
+  "unregistered": [
+    {
+      "method": "GET",
+      "path": "/api/orphan"
+    }
+  ]
+}

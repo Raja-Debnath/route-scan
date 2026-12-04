@@ -22,8 +22,26 @@ const COMMON_PLUGINS = [
   "explicitResourceManagement",
 ];
 
-/** Parsed files, keyed by absolute path. Invalidated on mtime change. */
+/**
+ * Parsed files, keyed by absolute path. Invalidated on mtime change.
+ *
+ * The cache is bounded: an AST is a large object, and a project with
+ * thousands of files would otherwise exhaust memory. Callers that need the
+ * same file twice in a row still hit the cache.
+ */
 const cache = new Map();
+
+const MAX_CACHED_ASTS = 32;
+
+function remember(absPath, entry) {
+  cache.set(absPath, entry);
+
+  // Evict the oldest entries.
+  while (cache.size > MAX_CACHED_ASTS) {
+    const oldest = cache.keys().next().value;
+    cache.delete(oldest);
+  }
+}
 
 /**
  * Parse a source file into a Babel AST. Cached by path + mtime.
@@ -48,7 +66,7 @@ export function parseFile(absPath) {
     const parsed = parseSource(source, absPath);
     if (!parsed) return null;
 
-    cache.set(absPath, { signature: source, ast: parsed.ast, source });
+    remember(absPath, { signature: source, ast: parsed.ast, source });
     return parsed;
   }
 
@@ -69,7 +87,7 @@ export function parseFile(absPath) {
   if (!parsed) return null;
 
   const entry = { mtimeMs: stat.mtimeMs, ast: parsed.ast, source };
-  cache.set(absPath, entry);
+  remember(absPath, entry);
   return entry;
 }
 
@@ -82,23 +100,35 @@ export function parseFile(absPath) {
  */
 function parseSource(source, absPath) {
   const ext = absPath.slice(absPath.lastIndexOf("."));
-  const plugins = TS_EXTENSIONS.has(ext)
+  const isTypeScript = TS_EXTENSIONS.has(ext);
+
+  const plugins = isTypeScript
     ? [...COMMON_PLUGINS, "typescript"]
     : [...COMMON_PLUGINS];
 
+  const options = {
+    sourceType: "unambiguous",
+    errorRecovery: true,
+    allowReturnOutsideFunction: true,
+    allowAwaitOutsideFunction: true,
+    allowSuperOutsideMethod: true,
+    allowUndeclaredExports: true,
+  };
+
   let ast;
   try {
-    ast = parse(source, {
-      sourceType: "unambiguous",
-      errorRecovery: true,
-      allowReturnOutsideFunction: true,
-      allowAwaitOutsideFunction: true,
-      allowSuperOutsideMethod: true,
-      allowUndeclaredExports: true,
-      plugins,
-    });
+    ast = parse(source, { ...options, plugins });
   } catch {
-    return null;
+    // A JavaScript file with Flow type annotations — old projects still
+    // carry these. TypeScript and Flow cannot be parsed together, so this is
+    // a second attempt, not a combined plugin set.
+    if (isTypeScript) return null;
+
+    try {
+      ast = parse(source, { ...options, plugins: [...plugins, "flow"] });
+    } catch {
+      return null;
+    }
   }
 
   return { ast, source };

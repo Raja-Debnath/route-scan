@@ -26,8 +26,35 @@ export function argumentName(node) {
   return null;
 }
 
+/**
+ * Strip TypeScript and parenthesis wrappers from an expression.
+ *
+ *   express() as Express        → express()
+ *   (express())                 → express()
+ *   express()!                  → express()
+ */
+export function unwrap(node) {
+  let current = node;
+  for (let i = 0; i < 10 && current; i++) {
+    if (
+      t.isTSAsExpression(current) ||
+      t.isTSSatisfiesExpression(current) ||
+      t.isTSNonNullExpression(current) ||
+      t.isTSInstantiationExpression(current) ||
+      t.isTypeCastExpression(current) ||
+      t.isParenthesizedExpression(current)
+    ) {
+      current = current.expression;
+      continue;
+    }
+    break;
+  }
+  return current;
+}
+
 export function literalString(node) {
   if (!node) return null;
+  node = unwrap(node);
   if (t.isStringLiteral(node)) return node.value;
   if (t.isTemplateLiteral(node) && node.expressions.length === 0) {
     return node.quasis.map(q => q.value.cooked ?? q.value.raw).join("");
@@ -59,6 +86,11 @@ export function extractModuleFacts(ast, absPath) {
     requires: new Map(),   // localName -> { specifier, imported }
     instances: new Map(),  // localName -> { kind: "app" | "router" }
     exports: new Map(),    // exportName -> localName | { reexport: { specifier, imported } }
+    constants: new Map(),  // localName -> string value of a module-level string constant
+  constantInits: new Map(),  // localName -> the node the constant was built from
+  variableInits: new Map(),  // localName -> the node every module-level variable was built from
+    objects: new Map(),    // localName -> Map<property, string> of a const object or enum
+    dynamicImports: new Set(), // specifiers pulled in with import()
     registrations: [],     // { instance, method, path, line, handler }
     mounts: [],            // { parent, prefix, target, line }
     skipped: [],           // { reason, line }
@@ -67,6 +99,18 @@ export function extractModuleFacts(ast, absPath) {
 
   // ── Pass 1: imports and requires (top level) ────────────────────────────────
   for (const stmt of ast.program.body) {
+    // import express = require("express")
+    if (t.isTSImportEqualsDeclaration(stmt) && stmt.moduleReference) {
+      const reference = stmt.moduleReference;
+      const specifier = t.isTSExternalModuleReference(reference)
+        ? literalString(reference.expression)
+        : null;
+      if (specifier !== null) {
+        facts.imports.set(stmt.id.name, { specifier, imported: "default" });
+      }
+      continue;
+    }
+
     if (t.isImportDeclaration(stmt)) {
       const specifier = stmt.source.value;
       for (const s of stmt.specifiers) {
@@ -78,14 +122,27 @@ export function extractModuleFacts(ast, absPath) {
 
     if (!t.isVariableDeclaration(stmt)) continue;
     for (const decl of stmt.declarations) {
-      const call = decl.init;
-      if (!t.isCallExpression(call)) continue;
+      // require("express") or require("express").default / .Router
+      let call = null;
+      let imported = "default";
+
+      if (t.isCallExpression(decl.init)) {
+        call = decl.init;
+      } else if (t.isMemberExpression(decl.init) && t.isCallExpression(decl.init.object)) {
+        call = decl.init.object;
+        const prop = decl.init.computed
+          ? literalString(decl.init.property)
+          : (t.isIdentifier(decl.init.property) ? decl.init.property.name : null);
+        if (prop) imported = prop;
+      }
+
+      if (!call) continue;
       if (!t.isIdentifier(call.callee) || call.callee.name !== "require") continue;
       const specifier = literalString(call.arguments[0]);
       if (specifier === null) continue;
 
       if (t.isIdentifier(decl.id)) {
-        facts.requires.set(decl.id.name, { specifier, imported: "default" });
+        facts.requires.set(decl.id.name, { specifier, imported });
       } else if (t.isObjectPattern(decl.id)) {
         for (const prop of decl.id.properties) {
           if (!t.isObjectProperty(prop)) continue;
@@ -94,6 +151,80 @@ export function extractModuleFacts(ast, absPath) {
           facts.requires.set(local, { specifier, imported: key });
         }
       }
+    }
+  }
+
+  // ── Pass 1b: module-level string constants and dynamic imports ───────────
+  // import("./routes") — a module edge we cannot follow statically
+  traverse(ast, {
+    CallExpression(path) {
+      const callee = unwrap(path.node.callee);
+      const isImport = t.isImport(callee) ||
+        (t.isIdentifier(callee) && callee.name === "import");
+      if (!isImport) return;
+
+      const specifier = literalString(path.node.arguments[0]);
+      if (specifier !== null) facts.dynamicImports.add(specifier);
+    },
+  });
+
+  for (const stmt of ast.program.body) {
+    // enum ApiPath { Emailing = "emailing" }
+    const enumNode = t.isTSEnumDeclaration(stmt)
+      ? stmt
+      : (t.isExportNamedDeclaration(stmt) && t.isTSEnumDeclaration(stmt.declaration)
+        ? stmt.declaration
+        : null);
+
+    if (enumNode && enumNode.id) {
+      const members = new Map();
+      for (const member of enumNode.members) {
+        const key = t.isIdentifier(member.id) ? member.id.name : member.id.value;
+        const value = literalString(member.initializer);
+        if (value !== null) members.set(key, value);
+      }
+      facts.objects.set(enumNode.id.name, members);
+      continue;
+    }
+
+    // `export const X = ...` — the declaration sits inside the export.
+    const varStmt = t.isExportNamedDeclaration(stmt) && t.isVariableDeclaration(stmt.declaration)
+      ? stmt.declaration
+      : stmt;
+    if (!t.isVariableDeclaration(varStmt)) continue;
+
+    for (const decl of varStmt.declarations) {
+      if (!t.isIdentifier(decl.id)) continue;
+      // The node is pruned: keeping the original would keep the whole
+      // parsed file alive for as long as the facts are cached.
+      if (decl.init) facts.variableInits.set(decl.id.name, pruneNode(decl.init));
+
+      const value = literalString(decl.init);
+      if (value !== null) {
+        facts.constants.set(decl.id.name, value);
+        facts.constantInits.set(decl.id.name, decl.init);
+        continue;
+      }
+
+      // A constant built from other values — `const P = `${ApiPath.X}/y``.
+      // The value is worked out later, by the import graph.
+      if (decl.init && (t.isTemplateLiteral(unwrap(decl.init)) || t.isBinaryExpression(unwrap(decl.init)))) {
+        facts.constantInits.set(decl.id.name, decl.init);
+        continue;
+      }
+
+      // const ApiPath = { Emailing: "emailing" }
+      const init = unwrap(decl.init);
+      if (!t.isObjectExpression(init)) continue;
+
+      const members = new Map();
+      for (const prop of init.properties) {
+        if (!t.isObjectProperty(prop)) continue;
+        const key = t.isIdentifier(prop.key) ? prop.key.name : prop.key.value;
+        const propValue = literalString(prop.value);
+        if (propValue !== null) members.set(key, propValue);
+      }
+      if (members.size) facts.objects.set(decl.id.name, members);
     }
   }
 
@@ -122,9 +253,10 @@ export function extractModuleFacts(ast, absPath) {
   /**
    * Is this expression the creation of an Express app or router?
    */
-  function instanceKind(init) {
+  function instanceKind(rawInit) {
+    const init = unwrap(rawInit);
     if (!t.isCallExpression(init)) return null;
-    const callee = init.callee;
+    const callee = unwrap(init.callee);
 
     // express()  /  namespace()
     if (t.isIdentifier(callee) && isExpressModuleName(callee.name)) return "app";
@@ -151,6 +283,13 @@ export function extractModuleFacts(ast, absPath) {
       return "router";
     }
 
+    // require("express").default()
+    if (t.isMemberExpression(callee) && !callee.computed &&
+        isRequireOfExpress(callee.object) &&
+        t.isIdentifier(callee.property) && callee.property.name === "default") {
+      return "app";
+    }
+
     return null;
   }
 
@@ -158,30 +297,74 @@ export function extractModuleFacts(ast, absPath) {
   traverse(ast, {
     VariableDeclarator(path) {
       if (!t.isIdentifier(path.node.id)) return;
+
       const kind = instanceKind(path.node.init);
-      if (kind) facts.instances.set(path.node.id.name, { kind });
+      if (kind) {
+        facts.instances.set(path.node.id.name, { kind });
+        return;
+      }
+
+      // const ctx = { app: express() } — the instance lives on an object.
+      const init = unwrap(path.node.init);
+      if (!t.isObjectExpression(init)) return;
+
+      for (const prop of init.properties) {
+        if (!t.isObjectProperty(prop)) continue;
+        const key = t.isIdentifier(prop.key) ? prop.key.name : prop.key.value;
+        if (!key) continue;
+        const propKind = instanceKind(prop.value);
+        if (propKind) facts.instances.set(`${path.node.id.name}.${key}`, { kind: propKind });
+      }
     },
 
     CallExpression(path) {
-      const callee = path.node.callee;
-      if (!t.isMemberExpression(callee) || callee.computed) return;
-      if (!t.isIdentifier(callee.property)) return;
+      const callee = unwrap(path.node.callee);
+      if (!t.isMemberExpression(callee)) return;
 
-      const prop = callee.property.name;
-      const obj = callee.object;
+      // app["get"]("/x", h) — a computed property with a static name
+      let prop = null;
+      if (!callee.computed && t.isIdentifier(callee.property)) {
+        prop = callee.property.name;
+      } else if (callee.computed) {
+        const literal = literalString(callee.property);
+        if (literal === null) return;
+        prop = literal;
+      } else {
+        return;
+      }
+
+      // Express method names are case-insensitive: app.GET works.
+      const method = prop.toLowerCase();
+      const obj = unwrap(callee.object);
 
       // ── route registration ────────────────────────────────────────────────
-      if (HTTP_METHODS.has(prop)) {
+      if (HTTP_METHODS.has(method)) {
+        const instanceName = instanceNameOf(obj, facts);
+
         // instance.get("/path", handler)
-        if (t.isIdentifier(obj) && facts.instances.has(obj.name)) {
-          const routePath = literalString(path.node.arguments[0]);
+        if (instanceName) {
+          const argument = path.node.arguments[0];
+          const routePath = literalString(argument) ?? constantValue(argument, facts);
+
           if (routePath === null) {
-            facts.skipped.push({ reason: "dynamic-path", line: path.node.loc?.start.line });
+            // The path may still be a constant, an enum member or a template
+            // literal — resolved with the import graph.
+            facts.registrations.push({
+              instance: instanceName,
+              method: method.toUpperCase(),
+              path: null,
+              pathNode: argument,
+              line: path.node.loc?.start.line,
+              handler: path.node.arguments[1] || null,
+              args: path.node.arguments.slice(1),
+              guardNames: [],
+            });
             return;
           }
+
           facts.registrations.push({
-            instance: obj.name,
-            method: prop.toUpperCase(),
+            instance: instanceName,
+            method: method.toUpperCase(),
             path: routePath,
             line: path.node.loc?.start.line,
             handler: path.node.arguments[1] || null,
@@ -196,7 +379,7 @@ export function extractModuleFacts(ast, absPath) {
         if (chained && facts.instances.has(chained.instance)) {
           facts.registrations.push({
             instance: chained.instance,
-            method: prop.toUpperCase(),
+            method: method.toUpperCase(),
             path: chained.path,
             line: path.node.loc?.start.line,
             handler: path.node.arguments[0] || null,
@@ -209,23 +392,14 @@ export function extractModuleFacts(ast, absPath) {
 
       // ── mount ─────────────────────────────────────────────────────────────
       if (prop !== "use") return;
-      if (!t.isIdentifier(obj) || !facts.instances.has(obj.name)) return;
+      const parentName = instanceNameOf(obj, facts);
+      if (!parentName) return;
 
       const args = path.node.arguments;
-      let prefix = "";
-      let index = 0;
-      if (args.length > 0 && literalString(args[0]) !== null) {
-        prefix = literalString(args[0]);
-        index = 1;
-      }
-
-      const target = resolveMountTarget(args[index]);
-      if (!target) return;
 
       facts.mounts.push({
-        parent: obj.name,
-        prefix,
-        target,
+        parent: parentName,
+        args,
         line: path.node.loc?.start.line,
       });
     },
@@ -235,6 +409,88 @@ export function extractModuleFacts(ast, absPath) {
   collectExports(ast, facts);
 
   return facts;
+}
+
+/**
+ * A copy of a node, small enough to keep.
+ *
+ * Only the shape a list of values needs is kept — arrays, objects, literals.
+ * The original node is not, because it would keep the whole parsed file
+ * alive in the facts cache.
+ */
+function pruneNode(node, depth = 0) {
+  if (!node || depth > 6) return null;
+
+  if (t.isArrayExpression(node)) {
+    return {
+      type: "ArrayExpression",
+      elements: node.elements.map(element => pruneNode(element, depth + 1)).filter(Boolean),
+    };
+  }
+
+  if (t.isObjectExpression(node)) {
+    return {
+      type: "ObjectExpression",
+      properties: node.properties.map(prop => pruneNode(prop, depth + 1)).filter(Boolean),
+    };
+  }
+
+  if (t.isObjectProperty(node)) {
+    return {
+      type: "ObjectProperty",
+      key: t.isIdentifier(node.key) ? { type: "Identifier", name: node.key.name } : node.key,
+      value: pruneNode(node.value, depth + 1),
+    };
+  }
+
+  if (t.isSpreadElement(node)) {
+    return { type: "SpreadElement", argument: pruneNode(node.argument, depth + 1) };
+  }
+
+  if (
+    t.isIdentifier(node) || t.isStringLiteral(node) ||
+    t.isNumericLiteral(node) || t.isBooleanLiteral(node) || t.isNullLiteral(node)
+  ) {
+    return { type: node.type, name: node.name, value: node.value };
+  }
+
+  return null;
+}
+
+/**
+ * The value of a string constant, when the argument names one.
+ *
+ *   app.get(USERS_PATH, h)   → "/users"
+ *
+ * Only module-level constants of the same file are known here. Constants
+ * imported from another file are resolved later, with the import graph.
+ */
+export function constantValue(node, facts) {
+  const target = unwrap(node);
+  if (!t.isIdentifier(target)) return null;
+  return facts.constants.has(target.name) ? facts.constants.get(target.name) : null;
+}
+
+/**
+ * The instance a call is made on, if it is a known Express instance.
+ *
+ *   app.get(...)            → "app"
+ *   ctx.app.get(...)        → "ctx.app"
+ */
+function instanceNameOf(obj, facts) {
+  if (t.isIdentifier(obj)) {
+    return facts.instances.has(obj.name) ? obj.name : null;
+  }
+
+  if (
+    t.isMemberExpression(obj) && !obj.computed &&
+    t.isIdentifier(obj.object) && t.isIdentifier(obj.property)
+  ) {
+    const dotted = `${obj.object.name}.${obj.property.name}`;
+    if (facts.instances.has(dotted)) return dotted;
+  }
+
+  return null;
 }
 
 /**
@@ -263,8 +519,16 @@ function unwrapRouteChain(node) {
 /**
  * What is being mounted? Middleware (a plain function) is not a mount.
  */
-function resolveMountTarget(node) {
+export function resolveMountTarget(node) {
   if (!node) return null;
+
+  // ctx.router — an instance held on an object
+  if (
+    t.isMemberExpression(node) && !node.computed &&
+    t.isIdentifier(node.object) && t.isIdentifier(node.property)
+  ) {
+    return { kind: "identifier", localName: `${node.object.name}.${node.property.name}` };
+  }
 
   if (t.isIdentifier(node)) {
     return { kind: "identifier", localName: node.name };
@@ -322,13 +586,26 @@ function collectExports(ast, facts) {
           for (const d of decl.declarations) {
             if (t.isIdentifier(d.id)) set(d.id.name, d.id.name);
           }
-        } else if (t.isFunctionDeclaration(decl) || t.isClassDeclaration(decl)) {
+        } else if (
+          t.isFunctionDeclaration(decl) || t.isClassDeclaration(decl) ||
+          t.isTSEnumDeclaration(decl) || t.isTSModuleDeclaration(decl)
+        ) {
           if (decl.id) set(decl.id.name, decl.id.name);
         }
       }
       for (const spec of stmt.specifiers) {
+        // export * as hooks from "./hooks"
+        if (t.isExportNamespaceSpecifier(spec)) {
+          set(spec.exported.name, { reexport: { specifier: stmt.source.value, imported: "*" } });
+          continue;
+        }
+
+        if (!spec.exported) continue;
+
         const exported = t.isIdentifier(spec.exported) ? spec.exported.name : spec.exported.value;
-        const local = t.isIdentifier(spec.local) ? spec.local.name : spec.local.value;
+        const local = spec.local
+          ? (t.isIdentifier(spec.local) ? spec.local.name : spec.local.value)
+          : exported;
         if (stmt.source) {
           set(exported, { reexport: { specifier: stmt.source.value, imported: local } });
         } else {

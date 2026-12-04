@@ -20,7 +20,7 @@ function actualKey(route) {
  * Compare scanned routes against a fixture's expectations.
  *
  * @param {Array<{ method, fullPath }>} actual
- * @param {{ routes?: Array<{ method, path }>, forbidden?: Array<{ method, path }> }} expected
+ * @param {{ routes?: Array<{ method, path }>, forbidden?: Array<{ method, path }>, unmounted?: Array<{ method, path }>, unregistered?: Array<{ method, path }> }} expected
  */
 export function compareRoutes(actual, expected = {}) {
   const expectedList = expected.routes ?? [];

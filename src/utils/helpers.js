@@ -27,6 +27,7 @@ const OPTIONS = {
   bodies:    { type: "boolean" },
   "no-bodies": { type: "boolean" },
   "include-optional": { type: "boolean" },
+  "no-orphans": { type: "boolean" },
   base:       { type: "string" },
   head:       { type: "string" },
   "merge-base": { type: "boolean" },
@@ -75,6 +76,11 @@ export function parseArgs(argv) {
     mergeBase: values["merge-base"] ?? !values["no-merge-base"],
     includeWorktree: Boolean(values["include-worktree"]),
     failOnBreaking: Boolean(values["fail-on-breaking"]),
+    noColor: Boolean(values["no-color"]),
+    bodies: values.bodies ?? null,
+    noBodies: Boolean(values["no-bodies"]),
+    includeOptional: Boolean(values["include-optional"]),
+    skipOrphans: Boolean(values["no-orphans"]),
   };
 
   if (values.port !== undefined) {

@@ -46,6 +46,40 @@ for (const name of fixtureCases()) {
       [],
       `missed routes in ${name}:\n  ${result.fn.join("\n  ")}\nscanned:\n  ${routes.map(r => `${r.method} ${r.fullPath}`).join("\n  ")}`
     );
+
+    // Routes that no mount reaches are reported, but flagged.
+    const unmounted = new Set((expected.unmounted ?? []).map(e => `${e.method} ${e.path}`));
+    const unregistered = new Set((expected.unregistered ?? []).map(e => `${e.method} ${e.path}`));
+
+    for (const route of routes) {
+      const key = `${route.method} ${route.fullPath}`;
+      assert.equal(
+        Boolean(route.unmounted),
+        unmounted.has(key),
+        `unmounted flag wrong in ${name}: ${key}${unmounted.has(key) ? " should be flagged" : " should not be flagged"}`
+      );
+    }
+
+    // The auth a route asks for.
+    for (const expectation of expected.auth ?? []) {
+      const key = `${expectation.method} ${expectation.path}`;
+      const route = routes.find(r => `${r.method} ${r.fullPath}` === key);
+      assert.ok(route, `no route for ${key} in ${name}`);
+      assert.equal(
+        route.auth?.required,
+        expectation.required,
+        `auth wrong in ${name}: ${key} is ${route.auth?.required}, expected ${expectation.required}`
+      );
+    }
+
+    for (const route of routes) {
+      const key = `${route.method} ${route.fullPath}`;
+      assert.equal(
+        Boolean(route.unregistered),
+        unregistered.has(key),
+        `unregistered flag wrong in ${name}: ${key}${unregistered.has(key) ? " should be flagged" : " should not be flagged"}`
+      );
+    }
   });
 }
 

@@ -2,7 +2,7 @@
 // Copyright (c) 2025 Raja Debnath (https://github.com/Raja-Debnath)
 // MIT License
 
-export { scanProject, scanFiles, findSourceFiles } from "./parsers/express.js";
+export { scanProject, scanProjectReport, scanFiles, findSourceFiles } from "./parsers/express.js";
 export { inferFolderName, extractParams } from "./parsers/naming.js";
 export { scanNestFiles, extractNestFacts } from "./parsers/nestjs.js";
 export { ImportGraph } from "./parsers/import-graph.js";

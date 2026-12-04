@@ -1,0 +1,14 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/plain"
+    }
+  ],
+  "forbidden": [
+    {
+      "method": "GET",
+      "path": "/users"
+    }
+  ]
+}

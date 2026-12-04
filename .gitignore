@@ -5,6 +5,8 @@ scan2postman.js
 # Generated output from route-scan
 route-scanner/
 route-scan-output/
+*.postman_collection.json
+bruno/
 
 # Packaged tarballs
 *.tgz

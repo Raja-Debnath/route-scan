@@ -11,6 +11,9 @@ app.post("/users", validate(schema), handler);
 router.put("/users/:id", handler);
 app.all("/webhook", handler);            // reported as ALL
 router.route("/orders").get(h).post(h);  // chained
+app.GET("/upper", handler);              // method names are case-insensitive
+app["get"]("/computed", handler);        // computed member access
+app.get(`/template`, handler);           // template literal, no expressions
 ```
 
 Only calls on a real `express()` or `express.Router()` instance count as route
@@ -30,12 +33,61 @@ export * from "./routes/users";               // star re-export
 ```
 
 Bare specifiers (`import router from "express-router"`) are third-party
-packages and are never followed.
+packages and are never followed. Two exceptions are followed, because they
+point at your own code:
+
+```js
+import { ApiPath } from "twenty-shared/types";   // a workspace package
+import { X } from "src/engine/foo";              // a tsconfig path alias
+```
+
+A workspace package is found through the `package.json` files in the
+repository; a path alias through the `paths` of the nearest `tsconfig.json`.
+
+## Express — instances
+
+The scanner follows an instance to the name it is bound to.
+
+```js
+const app = express();
+const router = express.Router();
+const ctx = { app: express() };   // ctx.app is followed one level
+```
+
+## Express — paths and prefixes
+
+A path or a mount prefix can be a string constant.
+
+```js
+const USERS_PATH = "/users";
+app.get(USERS_PATH, handler);          // found
+app.use(PREFIX, router);                // PREFIX = "/api"
+```
+
+A constant from another file is followed too:
+
+```js
+const { USERS_PATH } = require("./paths");
+```
+
+A path may also be built from an object member, an enum, or a template
+literal of them:
+
+```js
+const ApiPath = { Users: "users" };        // or  enum ApiPath { Users = "users" }
+router.get(`${ApiPath.Users}/list`, h);     // → "/users/list"
+```
+
+A prefix the scanner cannot read — `process.env.API_PREFIX`, a template with
+a value from the environment — means the real URL is unknown. Nothing is
+reported at a guessed path; the route is listed under `skipped` with the
+reason `dynamic-prefix`.
 
 ## Express — mounting
 
 ```js
 app.use("/api", router);        // prefix /api
+app.use("/api/", router);       // trailing slash is normalised
 app.use(router);               // no prefix
 app.use("/v1", router);
 app.use("/v2", router);        // one router, two mounts → two routes
@@ -45,6 +97,73 @@ A router mounted twice produces one route per mount point, with the full path
 of each.
 
 ## NestJS
+
+A decorator that comes before `@Controller` does not hide it — the decorator is
+matched by name, not by position.
+
+A controller may answer on more than one path:
+
+```ts
+@Controller(["/v1/users", "/v2/users"])   // both paths are reported
+```
+
+A controller list may be a spread, a variable, or the return of a function:
+
+```ts
+@Module({ controllers: [...getControllers()] })   // both branches are reported
+```
+
+A dynamic module is read too — the controllers in a returned object count:
+
+```ts
+export const UsersModule = {
+  forRoot(): DynamicModule {
+    return { module: UsersModuleDefinition, controllers: [UsersController] };
+  },
+};
+```
+
+A controller that no module declares is still reported, flagged
+`unregistered: true` — it may be registered at runtime.
+
+**The global prefix, the version and the excluded paths**
+
+```ts
+app.setGlobalPrefix(API_PREFIX, { exclude: [...UNPREFIXED_ROUTES] });
+app.enableVersioning({ type: VersioningType.URI, defaultVersion: API_VERSION });
+```
+
+The prefix, the version and the excluded paths are read even when they come
+from a constant or from a list of objects. The URL is built the way NestJS
+builds it: the prefix, then the version, then the controller path —
+`/api/v1/users`. A path the exclude list names keeps its own URL:
+`/health`.
+
+`@Controller({ version: VERSION_NEUTRAL })` asks for no version: the route is
+served at `/health`, not at `/v1/health`.
+
+**The auth a route asks for**
+
+```ts
+@Get()
+@RequireAuthentication()      // → auth required
+findAll() {}
+
+@Get("public")
+@Public()                     // → auth not required
+findPublic() {}
+
+@Get("me")
+@UseGuards(JwtAuthGuard)      // → auth required
+me() {}
+```
+
+The decorator names are the signal: one that starts with `Require`, `Needs`
+or `Authenticated` asks for a caller, one that starts with `Public`,
+`Anonymous` or `SkipAuth` does not, and a guard whose name carries `auth`,
+`jwt`, `session` or `token` asks for a caller. A route with no such
+decorator is **unknown** — the scanner does not claim it is public.
+
 
 ```ts
 @Controller("users")
@@ -56,10 +175,15 @@ export class UsersController {
 }
 ```
 
-- `@Controller("path")` sets the base path.
+- `@Controller("path")` sets the base path. `@Controller({ path: "path" })` works too.
 - `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@All`, `@Options`, `@Head` register routes.
 - `app.setGlobalPrefix("api")` is applied to every controller.
-- Controllers listed in `@Module({ controllers: [...] })` are resolved.
+- `app.setGlobalPrefix("api", { exclude: ["health"] })` keeps the excluded paths off the prefix.
+- Controllers listed in `@Module({ controllers: [...] })` are resolved. A controller no module registers is not a route.
+- A decorator imported under an alias (`import { Controller as Ctrl }`) or used through a namespace (`@common.Get()`) is resolved.
+- A controller inherits the route methods of its base class.
+- `app.enableVersioning({ type: VersioningType.URI, defaultVersion: "1" })` puts `/v1` in front of every path. `@Version("2")` overrides it for one method.
+- A controller path that is a constant of the same file is resolved. A constant from another file is not, so that controller is not reported — its real URL is unknown.
 
 ## TypeScript
 
@@ -67,6 +191,11 @@ export class UsersController {
 
 ```ts
 const router: Router = express.Router();
+const generic = express.Router<{ Params: { id: string } }>();
+const app = express() as Express;
+const app2 = express() satisfies Express;
+import express = require("express");
+app.get<{ Params: { id: string } }>("/users/:id", handler);
 ```
 
 ## Request bodies
@@ -99,6 +228,15 @@ Routes whose path contains an auth-like segment (`login`, `logout`, `register`,
 `refresh`, `verify`, `forgot`, `reset`, `password`, `otp`, `callback`,
 `authorize`, `signin`, `signout`, `signup`) get **no** auth in the generated
 artifacts. Everything else gets a bearer token variable.
+
+## Routers nothing mounts
+
+A router that no `app.use()` reaches has no known prefix. It is still
+reported, flagged `unmounted: true`, because the route exists even when the
+mount point cannot be traced. `--no-orphans` skips them.
+
+A router in a file that nothing imports is treated as an entry point and
+reported without the flag.
 
 ## Change detection
 

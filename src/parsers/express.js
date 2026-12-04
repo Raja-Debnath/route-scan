@@ -6,9 +6,10 @@ import { glob } from "glob";
 import path from "path";
 
 import { ImportGraph } from "./import-graph.js";
+import { resolveSpecifier } from "./ast/resolve-spec.js";
 import { buildMountTree, composePrefixes, joinPath } from "./mount-tree.js";
 import { inferFolderName, extractParams } from "./naming.js";
-import { scanNestFiles } from "./nestjs.js";
+import { nestRoutesFromFacts } from "./nestjs.js";
 import { inferRequestBodies, routeKey } from "../schemas/infer.js";
 import { queryParamsOf } from "./usage.js";
 import { inferAuth } from "./auth.js";
@@ -42,8 +43,13 @@ function shouldSkip(filePath) {
   if (/\.min\.(js|ts|mjs|cjs)$/.test(filePath)) return true;
   if (/\.(test|spec)\.(js|ts|mjs|cjs|tsx)$/.test(filePath)) return true;
   if (filePath.endsWith(".d.ts")) return true;
-  // Bundled files with a hash in the name, e.g. index-BdS47853.js
-  if (/[a-zA-Z0-9]+-[a-zA-Z0-9]{6,}\.(js|mjs)$/.test(path.basename(filePath))) return true;
+  // Bundled files with a hash in the name, e.g. index-BdS47853.js.
+  // The hash is long, mixed case and carries a digit — a name like
+  // "payment-service.js" is a source file and must not be skipped.
+  if (/-[A-Za-z0-9]{8,}\.(js|mjs)$/.test(path.basename(filePath))) {
+    const hash = path.basename(filePath).split(".")[0].split("-").pop();
+    if (/[0-9]/.test(hash) && /[A-Z]/.test(hash)) return true;
+  }
   return false;
 }
 
@@ -80,11 +86,52 @@ export async function findSourceFiles(projectPath) {
  */
 export function scanFiles(files, projectPath, opts = {}) {
   const graph = new ImportGraph(projectPath);
+
+  // One parse per file: the Express facts and the NestJS facts come out of
+  // the same parse, so a large project is not parsed twice.
+  const nestEntries = [];
+  for (const file of files) {
+    const nest = graph.nestFactsFor(file);
+    if (nest) nestEntries.push({ facts: nest, relFile: path.relative(projectPath, file) });
+  }
+
   const { instances, childrenOf, unresolved } = buildMountTree(graph, files);
 
   const routes = [];
   const seen = new Set();
   const bodyTargets = [];
+  const skipped = [];
+
+  // Resolve path constants that come from another file.
+  for (const file of files) {
+    const facts = graph.factsFor(file);
+    if (!facts) continue;
+
+    for (const registration of facts.registrations) {
+      if (registration.path !== null) continue;
+
+      // A path built from constants, an enum member or a template literal.
+      const value = graph.resolveString(registration.pathNode, file);
+
+      if (value !== null) {
+        registration.path = value;
+      } else {
+        registration.unresolved = true;
+      }
+    }
+  }
+
+  // Routers that no mount reaches are not routes. A router in a file that
+  // nothing imports is treated as an entry point and kept.
+  const importedFiles = importedFilesOf(files, graph);
+  const orphanInstances = new Set();
+
+  for (const [instanceId, info] of instances) {
+    if (info.kind !== "router") continue;
+    if ((childrenOf.get(instanceId) || []).length > 0) continue;
+    if (!importedFiles.has(info.file)) continue;
+    orphanInstances.add(instanceId);
+  }
 
   for (const file of files) {
     const facts = graph.factsFor(file);
@@ -95,10 +142,28 @@ export function scanFiles(files, projectPath, opts = {}) {
     let count = 0;
 
     for (const registration of facts.registrations) {
+      if (registration.unresolved) {
+        skipped.push({ file: relFile, line: registration.line, reason: "dynamic-path" });
+        continue;
+      }
+
       const instanceId = `${file}#${registration.instance}`;
       const prefixes = composePrefixes(instanceId, childrenOf);
 
-      for (const prefix of prefixes) {
+      for (const { prefix, known } of prefixes) {
+        if (!known) {
+          skipped.push({ file: relFile, line: registration.line, reason: "dynamic-prefix" });
+          continue;
+        }
+
+        // A router nothing mounts has no known prefix. It is still reported
+        // — flagged — because the route exists even when the mount point
+        // cannot be traced.
+        if (orphanInstances.has(instanceId) && opts.skipOrphans) {
+          skipped.push({ file: relFile, line: registration.line, reason: "unmounted-router" });
+          continue;
+        }
+
         const fullPath = joinPath(prefix, registration.path);
         const key = `${registration.method}:${fullPath}:${relFile}:${registration.line}`;
 
@@ -120,6 +185,7 @@ export function scanFiles(files, projectPath, opts = {}) {
           query:    [],
           guards:   registration.guardNames || [],
           mount:    prefix ? { prefix } : null,
+          unmounted: orphanInstances.has(instanceId) ? true : undefined,
         };
 
         routes.push(route);
@@ -132,7 +198,9 @@ export function scanFiles(files, projectPath, opts = {}) {
   }
 
   // NestJS controllers live alongside Express routes — merge them in.
-  for (const route of scanNestFiles(files, projectPath)) {
+  for (const route of nestRoutesFromFacts(nestEntries, projectPath)) {
+    // A controller no module declares — skipped on request.
+    if (route.unregistered && opts.skipOrphans) continue;
     const key = `${route.method}:${route.fullPath}:${route.file}:${route.line}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -147,7 +215,10 @@ export function scanFiles(files, projectPath, opts = {}) {
   // Query parameters read by the handler.
   for (const target of bodyTargets) {
     target.route.query = queryParamsOf(target.registration.handler);
-    target.route.auth = inferAuth(target.route);
+
+    // A NestJS route carries the auth its decorators state. The Express
+    // heuristics do not apply to it.
+    if (target.route.framework !== "nestjs") target.route.auth = inferAuth(target.route);
   }
 
   // Request bodies, inferred from the schemas in the user's own code.
@@ -168,7 +239,40 @@ export function scanFiles(files, projectPath, opts = {}) {
     return (a.line || 0) - (b.line || 0);
   });
 
-  return { routes, instances, unresolved, parseErrors: graph.parseErrors };
+  return { routes, instances, unresolved, parseErrors: graph.parseErrors, skipped };
+}
+
+/**
+ * The files that other project files import.
+ *
+ * A router in a file nothing imports is probably an entry point, not dead
+ * code, so it is reported. A router in a file something imports, but that
+ * nothing mounts, is dead code.
+ */
+function importedFilesOf(files, graph) {
+  const imported = new Set();
+
+  for (const file of files) {
+    const facts = graph.factsFor(file);
+    if (!facts) continue;
+
+    for (const info of facts.imports.values()) {
+      const target = resolveSpecifier(info.specifier, file);
+      if (target) imported.add(target);
+    }
+
+    for (const info of facts.requires.values()) {
+      const target = resolveSpecifier(info.specifier, file);
+      if (target) imported.add(target);
+    }
+
+    for (const specifier of facts.dynamicImports) {
+      const target = resolveSpecifier(specifier, file);
+      if (target) imported.add(target);
+    }
+  }
+
+  return imported;
 }
 
 /**
@@ -182,4 +286,15 @@ export async function scanProject(projectPath, opts = {}) {
   const files = await findSourceFiles(projectPath);
   const { routes } = scanFiles(files, projectPath, opts);
   return routes;
+}
+
+/**
+ * Scan a project and return everything the scan found — routes, plus the
+ * things it had to skip and why.
+ *
+ * @returns {Promise<{ routes: Array, skipped: Array, unresolved: Array, parseErrors: string[] }>}
+ */
+export async function scanProjectReport(projectPath, opts = {}) {
+  const files = await findSourceFiles(projectPath);
+  return scanFiles(files, projectPath, opts);
 }

@@ -1,0 +1,22 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/v1/users"
+    },
+    {
+      "method": "GET",
+      "path": "/v2/users/v2"
+    }
+  ],
+  "forbidden": [
+    {
+      "method": "GET",
+      "path": "/users"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/users/v2"
+    }
+  ]
+}

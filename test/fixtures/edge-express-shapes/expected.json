@@ -1,0 +1,45 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/upper"
+    },
+    {
+      "method": "GET",
+      "path": "/computed"
+    },
+    {
+      "method": "GET",
+      "path": "/template"
+    },
+    {
+      "method": "GET",
+      "path": "/held"
+    },
+    {
+      "method": "GET",
+      "path": "/api/users"
+    },
+    {
+      "method": "GET",
+      "path": "/api/sub/leaf"
+    },
+    {
+      "method": "GET",
+      "path": "/users"
+    },
+    {
+      "method": "GET",
+      "path": "/sub/leaf"
+    },
+    {
+      "method": "GET",
+      "path": "/v2/users"
+    },
+    {
+      "method": "GET",
+      "path": "/v2/sub/leaf"
+    }
+  ],
+  "forbidden": []
+}

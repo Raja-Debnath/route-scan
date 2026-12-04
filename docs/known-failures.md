@@ -5,6 +5,13 @@ telling you the truth rather than guessing.
 
 ## Route discovery
 
+**A path or prefix that cannot be read is not guessed.**
+`app.get(pathFromEnv, h)` and `app.use(process.env.API_PREFIX, router)` have
+no static URL. Nothing is reported at a guessed path — the route is listed
+under `skipped` with the reason `dynamic-path` or `dynamic-prefix`. A path
+that is a string constant — in this file or imported from another — *is*
+resolved.
+
 **Dynamic paths are skipped.**
 `app.get(\`/users/${id}\`, handler)` cannot be resolved statically. The route is
 not emitted and the scan reports it as skipped with the reason `dynamic-path`.
@@ -27,11 +34,66 @@ class Api { setup() { this.app.get("/x", h); } }
 ```
 The receiver is `this.app`, not a known instance.
 
+**Instances reached through `this`.**
+```js
+class Api { constructor() { this.app = express(); } setup() { this.app.get("/x", h); } }
+```
+Only instances held in a top-level `const` are followed.
+
+**Instances stored on an object are followed one level.**
+```js
+const ctx = { app: express() };
+ctx.app.get("/x", h);          // found
+ctx.nested.app.get("/x", h);  // not found
+```
+A plain object literal is resolved. An instance assigned to a property later
+(`ctx.app = express()`) is not.
+
+**A router nothing mounts has no known prefix.**
+A router file that no `app.use()` reaches is still reported, flagged
+`unmounted: true` — the route exists even when the mount point cannot be
+traced. `--no-orphans` skips them. A router in a file that *nothing* imports
+is treated as an entry point and reported without the flag.
+
+**A controller whose module list is built at runtime is reported as a
+candidate.**
+`controllers: [...getControllers()]` is resolved when the function returns
+arrays of names. When the choice depends on the environment, every branch is
+reported, so one of them may not be live.
+
+**A routing abstraction built on Express hides its routes.**
+```js
+class RolesRouter extends PromiseRouter {
+  mountRoutes() { this.route("GET", "/roles", handler); }
+}
+```
+`this.route(...)` is not an Express registration, so it is not a route the
+scanner can see. Only the routes that go through `router.get(...)` are found.
+
+**A path constant from `node_modules` is not followed.**
+A constant from one of your own workspace packages or from a `tsconfig` path
+alias is resolved. A constant from a third-party package in `node_modules`
+is not — its value is not in the repository.
+
 **Globally mounted middleware is not traced.**
 `app.use(requireAuth)` protects every route below it, but the scanner only
 sees auth evidence attached to the route's own registration. Such routes are
 reported as *not* protected. This affects the auth inference in
 `route-scan diff`, not the route list itself.
+
+**NestJS controllers are only routes when a module registers them.** A
+controller in no `@Module` is skipped — matching Nest, which never mounts it.
+When a project has no `@Module` at all, every controller is reported instead
+of nothing.
+
+**NestJS global prefix excludes are matched literally.**
+`app.setGlobalPrefix("api", { exclude: ["health"] })` keeps `/health` off the
+prefix. The excluded path is compared against the controller path and method
+path, not resolved through a wildcard.
+
+**NestJS decorators are read from `@nestjs/common`.** A decorator re-exported
+through your own barrel (`export { Get } from "@nestjs/common"`) is not
+recognised as a route decorator.
 
 ## Request bodies
 

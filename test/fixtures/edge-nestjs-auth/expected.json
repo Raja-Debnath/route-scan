@@ -1,0 +1,34 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/users"
+    },
+    {
+      "method": "GET",
+      "path": "/users/public"
+    },
+    {
+      "method": "GET",
+      "path": "/users/guarded"
+    }
+  ],
+  "forbidden": [],
+  "auth": [
+    {
+      "method": "GET",
+      "path": "/users",
+      "required": true
+    },
+    {
+      "method": "GET",
+      "path": "/users/public",
+      "required": false
+    },
+    {
+      "method": "GET",
+      "path": "/users/guarded",
+      "required": true
+    }
+  ]
+}

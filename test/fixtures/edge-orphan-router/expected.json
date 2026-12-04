@@ -1,0 +1,19 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/live"
+    },
+    {
+      "method": "GET",
+      "path": "/old"
+    }
+  ],
+  "forbidden": [],
+  "unmounted": [
+    {
+      "method": "GET",
+      "path": "/old"
+    }
+  ]
+}

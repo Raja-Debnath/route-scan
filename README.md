@@ -27,7 +27,7 @@ You wrote the routes. You already know what they are. But your teammates don't â
 
 `route-scan` reads your source instead. It parses the AST, follows the import graph, rebuilds the mount tree, and emits artifacts that match the code.
 
-**Measured accuracy on the fixture suite: 100% precision, 100% recall (36/36 routes across 16 fixtures).** Run `npm run benchmark` in this repo to reproduce it. CI fails the build below 0.95 precision or 0.90 recall.
+**Measured accuracy on the fixture suite: 100% precision, 100% recall (82/82 routes across 31 fixtures).** Run `npm run benchmark` in this repo to reproduce it. CI fails the build below 0.95 precision or 0.90 recall.
 
 ---
 
@@ -61,6 +61,7 @@ route-scan [path] [options]
 | `--json` | Machine-readable route list on stdout, writes no files |
 | `--no-bodies` | Skip request-body inference |
 | `--include-optional` | Include optional fields in generated bodies |
+| `--no-orphans` | Skip routers that no mount reaches (reported by default, flagged `unmounted`) |
 | `-q, --quiet` | Suppress progress output |
 | `-v, --verbose` | Per-file progress output |
 | `-h, --help` | Show help |
