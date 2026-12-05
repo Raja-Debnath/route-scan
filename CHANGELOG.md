@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Bruno collection carries a `bruno.json`, so Bruno opens the folder as a
+  collection. Without it, the folder is not importable.
+
 ### Fixed
+
+- The JSON body in a Bruno request is indented inside its `body: json` block,
+  the way Bruno writes it.
 
 The scanner no longer reports a route at a **guessed** path. Three rules
 apply, and they match what NestJS itself does:

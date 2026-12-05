@@ -93,9 +93,21 @@ test("bruno: one file per request plus collection and environment", () => {
   assert.equal(requestFiles.length, ROUTES.length);
 
   for (const [name, content] of Object.entries(files)) {
-    if (name === "environments/local.bru") continue;
+    if (name === "environments/local.bru" || name === "bruno.json") continue;
     assert.match(content, /meta \{/, `${name} needs a meta block`);
   }
+});
+
+test("bruno: the collection carries a bruno.json", () => {
+  const { files } = buildBrunoCollection("demo", ROUTES);
+
+  assert.ok(files["bruno.json"], "bruno.json makes the folder openable in Bruno");
+
+  const config = JSON.parse(files["bruno.json"]);
+  assert.equal(config.version, "1");
+  assert.equal(config.name, "demo");
+  assert.equal(config.type, "collection");
+  assert.ok(Array.isArray(config.ignore));
 });
 
 test("bruno: auth-like route has no auth, others use the token", () => {
@@ -106,6 +118,22 @@ test("bruno: auth-like route has no auth, others use the token", () => {
   assert.match(login, /auth: none/);
   assert.match(list, /auth: bearer/);
   assert.match(list, /token: \{\{token\}\}/);
+});
+
+test("bruno: a resolved body is indented inside the body block", () => {
+  const route = { method: "POST", fullPath: "/api/users", folder: "users", body: { example: { name: "string" } } };
+  const { files } = buildBrunoCollection("demo", [route]);
+  const content = Object.values(files).find(c => c.includes("/api/users"));
+
+  assert.match(content, /body: json \{\n {4}\{\n {6}"name": "string"\n {4}\}\n {2}\}/);
+});
+
+test("bruno: a route with no schema carries body: none", () => {
+  const route = { method: "GET", fullPath: "/api/users", folder: "users" };
+  const { files } = buildBrunoCollection("demo", [route]);
+  const content = Object.values(files).find(c => c.includes("/api/users"));
+
+  assert.match(content, /body: none/);
 });
 
 test("bruno: environment holds baseUrl and token", () => {

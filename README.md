@@ -75,7 +75,7 @@ Exit codes: `0` ok · `1` runtime failure · `2` usage error · `3` breaking cha
 # Postman collection (default)
 route-scan ./my-api
 
-# Bruno collection — one .bru file per request
+# Bruno collection — one .bru file per request, plus bruno.json
 route-scan --format bruno
 
 # OpenAPI 3.1 spec

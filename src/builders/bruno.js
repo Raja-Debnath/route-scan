@@ -23,7 +23,7 @@ function bodyBlock(route) {
   if (!example) return "  body: none";
   const json = JSON.stringify(example, null, 2)
     .split("\n")
-    .map((line, index) => (index === 0 ? line : "  " + line))
+    .map(line => "    " + line)
     .join("\n");
   return `  body: json {\n${json}\n  }`;
 }
@@ -47,6 +47,14 @@ function authBlock(route) {
 export function buildBrunoCollection(projectName, routes, opts = {}) {
   const baseUrl = opts.baseUrl || "http://localhost:3000";
   const files = {};
+
+  // Bruno only opens a folder as a collection when it holds a bruno.json.
+  files["bruno.json"] = JSON.stringify({
+    version: "1",
+    name: projectName,
+    type: "collection",
+    ignore: ["node_modules", ".git"],
+  }, null, 2) + "\n";
 
   files["collection.bru"] = [
     "meta {",
