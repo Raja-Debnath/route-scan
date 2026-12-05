@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line it came from.
 - Every generated `.bru` file is checked against Bruno's own language parser
   in the test suite, so an unopenable collection fails the build.
+- `--no-color` prints the output without the symbols.
 
 ### Fixed
 
@@ -40,19 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operational path — `/health`, `/ready`, `/metrics` — is treated as open.
   Every builder reads the same decision now, so the Postman collection, the
   OpenAPI spec and the scripts agree with Bruno.
-
-The scanner no longer reports a route at a **guessed** path. Three rules
-apply, and they match what NestJS itself does:
-
-- A mount prefix the scanner cannot read (`process.env.API_PREFIX`,
-  `` `/api/${v}` ``) no longer produces a route at the root path. The route is
-  skipped with the reason `dynamic-prefix`.
-- A router that no `app.use()` reaches is reported again, flagged
-  `unmounted: true`, because the route exists even when the mount point
-  cannot be traced. `--no-orphans` skips them. A router in a file nothing
-  imports is still reported — it may be the application itself.
-- A NestJS controller whose path cannot be read is skipped instead of being
-  reported at `/`.
+- `--no-bodies` was ignored by `route-scan diff`.
+- The `--json` output did not carry the query params and the headers.
 
 Defects found by an adversarial corpus of hand-written edge-case APIs
 (74 cases across Express, TypeScript and NestJS). All are now covered by
@@ -130,6 +120,21 @@ regression fixtures.
   `@RequireAuthentication`, `@RequirePermissions`, `@RequireRoles`,
   `@Public`, `@UseGuards(JwtAuthGuard)`. A route with no such decorator is
   reported as unknown, not as public.
+
+### Changed
+
+The scanner no longer reports a route at a **guessed** path. Three rules
+apply, and they match what NestJS itself does:
+
+- A mount prefix the scanner cannot read (`process.env.API_PREFIX`,
+  `` `/api/${v}` ``) no longer produces a route at the root path. The route is
+  skipped with the reason `dynamic-prefix`.
+- A router that no `app.use()` reaches is reported again, flagged
+  `unmounted: true`, because the route exists even when the mount point
+  cannot be traced. `--no-orphans` skips them. A router in a file nothing
+  imports is still reported — it may be the application itself.
+- A NestJS controller whose path cannot be read is skipped instead of being
+  reported at `/`.
 
 ## [1.4.0]
 

@@ -222,12 +222,57 @@ Every route carries a confidence marker:
 | `low` | nothing concrete |
 | `none` | no schema resolved — **no body is emitted** |
 
+## Query params and headers
+
+A route carries more than a path and a body. The scanner reads the query
+params and the headers from the code:
+
+```ts
+// NestJS — named in a decorator
+async list(@Query("locale") locale: string, @Headers("idempotency-key") key: string) {}
+
+// Express — read off the request
+router.get("/x", (req, res) => req.query.locale);
+```
+
+A decorator imported under an alias, or used through a namespace, is
+resolved: `@Q('locale')`, `@common.Query('locale')`.
+
+The parameter names reach every artifact — a `params:query` block and a
+`headers` block in Bruno, `url.query` and `request.header` in Postman,
+`parameters` with `in: query` and `in: header` in OpenAPI, and the query on
+the url and the header as a flag in the curl and httpie scripts.
+
+A `@Query()` with no name means *all* query params — the names cannot be
+known, so none are reported.
+
 ## Authentication
 
-Routes whose path contains an auth-like segment (`login`, `logout`, `register`,
-`refresh`, `verify`, `forgot`, `reset`, `password`, `otp`, `callback`,
-`authorize`, `signin`, `signout`, `signup`) get **no** auth in the generated
-artifacts. Everything else gets a bearer token variable.
+The auth of a route is decided by the code first, and by the path second.
+
+**The code decides.** A NestJS route that asks for authentication gets a
+token; a route that says it is open gets none:
+
+```ts
+@RequireAuthentication()      // → token
+@RequireRoles("admin")        // → token
+@UseGuards(JwtAuthGuard)      // → token
+@Public()                     // → no token
+```
+
+In Express, a guard or a handler whose name looks like an auth guard
+(`authenticate`, `requireAuth`, `protect`, `verifyToken`, `jwt`, `session`)
+gives the route a token.
+
+**The path decides when the code says nothing.** A route whose path holds an
+auth-like segment (`login`, `logout`, `register`, `refresh`, `verify`,
+`forgot`, `reset`, `password`, `otp`, `callback`, `authorize`, `signin`,
+`signout`, `signup`) is open, as is a route under a `public` segment
+(`/api/v1/public/catalog`) or on an operational path (`/health`, `/ready`,
+`/metrics`, `/ping`). Everything else gets a token.
+
+Sending a token to an open route is harmless; leaving it out of a protected
+route breaks the request — so an unknown route gets a token.
 
 ## Routers nothing mounts
 
@@ -274,6 +319,9 @@ params, the query params, the headers and the body the scanner resolved.
 
 A body is written only where a schema was resolved. Nothing is invented to
 fill an empty one.
+
+The auth of a request is the same in every format: an open route gets no
+auth, every other route gets a bearer token.
 
 ## The Bruno collection
 

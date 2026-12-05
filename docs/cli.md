@@ -19,6 +19,8 @@ route-scan diff [path] [options]
 | `--json` | flag | — | machine-readable route list on stdout, writes no files |
 | `--no-bodies` | flag | — | skip request-body inference |
 | `--include-optional` | flag | — | include optional fields in generated bodies |
+| `--no-orphans` | flag | off | skip routers no mount reaches — they are reported by default and flagged `unmounted` |
+| `--no-color` | flag | off | plain output, no symbols |
 | `-q, --quiet` | flag | — | suppress progress output |
 | `-v, --verbose` | flag | — | per-file progress output |
 | `-h, --help` | flag | — | help |
@@ -53,7 +55,7 @@ The default comparison point is `merge-base(<base>, HEAD)`, so commits that land
 | Format | Files |
 |---|---|
 | `postman` | `<project>.postman_collection.json` |
-| `bruno` | `bruno/collection.bru`, `bruno/environments/local.bru`, one `.bru` per request |
+| `bruno` | `bruno/bruno.json`, `bruno/collection.bru`, `bruno/environments/local.bru`, one `.bru` per request |
 | `openapi` | `<project>.openapi.json` |
 | `curl` | `<project>.curl.sh` |
 | `httpie` | `<project>.httpie.sh` |
@@ -66,3 +68,6 @@ Every artifact uses the same variable names:
 - `baseUrl` — where the API lives
 - `token` — bearer token for protected routes
 - one variable per path parameter, named after the parameter
+- one variable per query parameter, named after the parameter
+- one variable per header the route reads, named after the header with the
+  dashes turned into underscores — `idempotency-key` becomes `idempotency_key`

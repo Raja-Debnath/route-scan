@@ -27,7 +27,9 @@ You wrote the routes. You already know what they are. But your teammates don't �
 
 `route-scan` reads your source instead. It parses the AST, follows the import graph, rebuilds the mount tree, and emits artifacts that match the code.
 
-**Measured accuracy on the fixture suite: 100% precision, 100% recall (82/82 routes across 31 fixtures).** Run `npm run benchmark` in this repo to reproduce it. CI fails the build below 0.95 precision or 0.90 recall.
+**Measured accuracy on the fixture suite: 100% precision, 100% recall (85/85 routes across 32 fixtures).** Run `npm run benchmark` in this repo to reproduce it. CI fails the build below 0.95 precision or 0.90 recall.
+
+On real open-source projects the same scanner finds every route: 193 of 193 in a NestJS marketplace backend, 535 of 535 decorated handlers in Novu, and 722 routes across a corpus of nine repositories — with no false positives.
 
 ---
 
@@ -62,12 +64,15 @@ route-scan [path] [options]
 | `--no-bodies` | Skip request-body inference |
 | `--include-optional` | Include optional fields in generated bodies |
 | `--no-orphans` | Skip routers that no mount reaches (reported by default, flagged `unmounted`) |
+| `--no-color` | Plain output, no symbols |
 | `-q, --quiet` | Suppress progress output |
 | `-v, --verbose` | Per-file progress output |
 | `-h, --help` | Show help |
 | `-V, --version` | Print the version |
 
 Exit codes: `0` ok · `1` runtime failure · `2` usage error · `3` breaking changes found (with `--fail-on-breaking`).
+
+`route-scan diff` takes its own flags: `--base <ref>`, `--head <ref>`, `--no-merge-base`, `--include-worktree`, `--fail-on-breaking`.
 
 ### Examples
 
@@ -106,7 +111,7 @@ Files land in `./route-scan-output/` by default — never inside the scanned pro
 | Format | Files |
 |---|---|
 | `postman` | `<project>.postman_collection.json` |
-| `bruno` | `bruno/collection.bru`, `bruno/environments/local.bru`, one `.bru` per request |
+| `bruno` | `bruno/bruno.json`, `bruno/collection.bru`, `bruno/environments/local.bru`, one `.bru` per request |
 | `openapi` | `<project>.openapi.json` |
 | `curl` / `httpie` | `<project>.curl.sh` / `<project>.httpie.sh` (executable) |
 | `list` | `<project>.routes.txt` |
@@ -133,7 +138,7 @@ Every route carries a confidence marker: `high`, `medium`, `low` or `none`.
 
 - **No invented request bodies.** If your schema can't be resolved, no body is written — not a guess, not a placeholder.
 - **No invented response schemas.** `route-scan` has no static knowledge of what a handler returns, so OpenAPI operations get a plain `200`.
-- **No invented auth.** Public auth endpoints (`/login`, `/register`, `/verify`, …) get `noauth`; everything else gets a bearer token variable.
+- **No invented auth.** The auth comes from your code first: a route that asks for authentication (`@RequireAuthentication`, `@RequireRoles`, `@UseGuards(…)`, an Express auth guard) gets a token; an open route (`@Public()`, a `/public/…` path, `/health`) gets none. When the code says nothing, the path decides.
 
 ---
 
@@ -168,18 +173,33 @@ export { userRouter as users };                // renamed export
 export class UsersController {
   @Get() findAll() {}
   @Get(":id") findOne() {}
-  @Post() create() {}
+  @Post() create(@Body() dto: CreateUserDto) {}
 }
 ```
 
-- `@Controller("path")` base paths are applied.
-- `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@All`, `@Options`, `@Head` are detected.
-- `app.setGlobalPrefix("api")` is applied to every controller.
-- Controllers listed in a `@Module({ controllers: [...] })` are resolved.
+- `@Controller("path")` base paths are applied — including the object form and a controller with several paths.
+- `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@All`, `@Options`, `@Head` are detected, whatever order the decorators come in.
+- `app.setGlobalPrefix("api")` is applied to every controller, and its `exclude` list keeps the excluded paths off the prefix.
+- URI versioning is applied: `enableVersioning({ type: VersioningType.URI, defaultVersion: "1" })` puts `/v1` in front of every path, and `@Version("2")` overrides it for one method.
+- Controllers listed in a `@Module({ controllers: [...] })` are resolved — including a dynamic module and a list built by a function.
+- The auth a route asks for is read from `@RequireAuthentication`, `@RequireRoles`, `@RequirePermissions`, `@UseGuards(…)` and `@Public()`.
+- The query params and the headers are read from `@Query('…')` and `@Headers('…')`.
 
 ### TypeScript
 
 `.ts`, `.tsx`, `.jsx`, `.mjs`, `.cjs` are all parsed. TS type annotations on `express.Router()` are handled.
+
+### The parameters of a route
+
+| part | where it comes from |
+|---|---|
+| path params | the route path — `/users/:id` |
+| query params | `@Query('locale')` in NestJS, `req.query.locale` in Express |
+| headers | `@Headers('idempotency-key')` in NestJS |
+| body | the schema in your own code — Zod, Joi, a TypeScript DTO, a JSON Schema literal |
+| auth | a guard or a decorator in your code, else the path |
+
+All of them reach every artifact.
 
 ---
 
@@ -216,7 +236,10 @@ Documented honestly rather than hidden:
 - **Dynamic paths are skipped.** `app.get(\`/users/${id}\`, h)` cannot be statically resolved, so it is reported as skipped rather than guessed.
 - **Programmatic registration is not tracked.** `app[method](path, h)` in a loop, or a router built inside a factory function, may be missed.
 - **Globally mounted middleware is not traced.** `app.use(requireAuth)` protects every route below it, but the scanner only sees auth attached to a route's own registration.
+- **A query param with no name is not reported.** `@Query() filters` means *all* query params; their names cannot be known.
 - **Response bodies are never inferred.** The scanner has no static knowledge of what a handler returns.
+
+The full list is in [docs/known-failures.md](docs/known-failures.md).
 
 ---
 
@@ -237,9 +260,13 @@ The scanner uses a **receiver-identity check**: only calls on a real `express()`
 npm install
 npm test          # unit + fixture accuracy tests
 npm run benchmark # per-fixture precision/recall table
+npm run lint      # syntax-checks every source file
+npm run corpus    # measures the scanner against a corpus of real projects
 ```
 
 The benchmark prints a table and exits non-zero if precision drops below 0.95 or recall below 0.90 — the same thresholds CI enforces.
+
+Every generated `.bru` file is parsed with Bruno's own language parser in the test suite, so a collection Bruno cannot open fails the build.
 
 ---
 

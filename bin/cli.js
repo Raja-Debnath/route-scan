@@ -46,6 +46,7 @@ API artifacts — no config file, no spec, no manual work. Runs fully offline.
                    Include optional fields in generated bodies
       --no-orphans      Skip routers that no mount reaches (they are
                    reported by default, flagged as unmounted)
+      --no-color     Plain output, no symbols
   -q, --quiet       Suppress progress output
   -v, --verbose     Per-file progress output
 
@@ -83,6 +84,25 @@ function banner() {
  ╚═╝  ╚═╝ ╚═════╝  ╚═════╝    ╚═╝   ╚══════╝    ╚══════╝ ╚═════╝╚═╝  ╚═╝╚═╝  ╚═══╝
  by Raja Debnath · github.com/Raja-Debnath/route-scan · v${VERSION}
 `;
+}
+
+/**
+ * The symbols of the output. With --no-color the text stands on its own.
+ */
+function marks(noColor) {
+  if (noColor) {
+    return { scan: "", box: "", dir: "", key: "", ok: "", next: "", err: "", warn: "" };
+  }
+  return {
+    scan: "🔍",
+    box: "📦",
+    dir: "📁",
+    key: "🔑",
+    ok: "✅",
+    next: "👉",
+    err: "❌",
+    warn: "⚠️",
+  };
 }
 
 /**
@@ -125,11 +145,13 @@ async function run() {
   const format = flags.list ? "list" : (flags.format || "postman");
 
   const silent = flags.quiet || flags.json;
+  const m = marks(flags.noColor);
+
   if (!silent) console.log(banner());
-  if (!silent) console.log(`🔍  Scanning: ${resolvedProject}\n`);
+  if (!silent) console.log(`${m.scan}  Scanning: ${resolvedProject}\n`);
 
   const onProgress = flags.verbose
-    ? ({ file, count }) => console.log(`  ✅  ${file} — ${count} route(s)`)
+    ? ({ file, count }) => console.log(`  ${m.ok}  ${file} — ${count} route(s)`)
     : undefined;
 
   const includeBodies = flags.noBodies ? false : (flags.bodies ?? true);
@@ -144,7 +166,7 @@ async function run() {
   const routes = report.routes;
 
   if (flags.verbose && report.skipped.length) {
-    console.log("\n  ⚠️   Skipped");
+    console.log(`\n  ${m.warn}   Skipped`);
     const counted = new Map();
     for (const item of report.skipped) {
       const key = item.reason;
@@ -156,7 +178,7 @@ async function run() {
   }
 
   if (!routes.length) {
-    console.error("❌  No routes found. Make sure this is an Express or NestJS project.\n");
+    console.error(`${m.err}  No routes found. Make sure this is an Express or NestJS project.\n`);
     return 1;
   }
 
@@ -177,6 +199,8 @@ async function run() {
         file: r.file,
         line: r.line,
         params: r.params,
+        query: r.query ?? [],
+        headers: r.headers ?? [],
         framework: r.framework,
         body: r.body,
         auth: r.auth,
@@ -202,9 +226,9 @@ async function run() {
       fs.writeFileSync(target, content);
     }
     if (flags.quiet) return 0;
-    console.log(`📦  Total routes : ${routes.length}`);
-    console.log(`✅  Saved        : ${brunoDir}`);
-    console.log(`\n👉  Open the folder in Bruno — the "local" environment holds baseUrl + token\n`);
+    console.log(`${m.box}  Total routes : ${routes.length}`);
+    console.log(`${m.ok}  Saved        : ${brunoDir}`);
+    console.log(`\n${m.next}  Open the folder in Bruno — the "local" environment holds baseUrl + token\n`);
     return 0;
   }
 
@@ -213,9 +237,9 @@ async function run() {
     const outputPath = path.join(outputDir, `${projectName}.openapi.json`);
     fs.writeFileSync(outputPath, JSON.stringify(spec, null, 2));
     if (flags.quiet) return 0;
-    console.log(`📦  Total routes : ${routes.length}`);
-    console.log(`✅  Saved        : ${outputPath}`);
-    console.log(`\n👉  OpenAPI 3.1 spec — drop it into your docs pipeline\n`);
+    console.log(`${m.box}  Total routes : ${routes.length}`);
+    console.log(`${m.ok}  Saved        : ${outputPath}`);
+    console.log(`\n${m.next}  OpenAPI 3.1 spec — drop it into your docs pipeline\n`);
     return 0;
   }
 
@@ -227,9 +251,9 @@ async function run() {
     fs.writeFileSync(outputPath, script);
     fs.chmodSync(outputPath, 0o755);
     if (flags.quiet) return 0;
-    console.log(`📦  Total routes : ${routes.length}`);
-    console.log(`✅  Saved        : ${outputPath}`);
-    console.log(`\n👉  Run it with: BASE_URL=http://localhost:3000 TOKEN=your-token bash ${path.basename(outputPath)}\n`);
+    console.log(`${m.box}  Total routes : ${routes.length}`);
+    console.log(`${m.ok}  Saved        : ${outputPath}`);
+    console.log(`\n${m.next}  Run it with: BASE_URL=http://localhost:3000 TOKEN=your-token bash ${path.basename(outputPath)}\n`);
     return 0;
   }
 
@@ -241,11 +265,11 @@ async function run() {
 
   const folders = [...new Set(routes.map(r => r.folder))];
 
-  console.log(`📦  Total routes : ${routes.length}`);
-  console.log(`📁  Folders      : ${folders.join(", ")}`);
-  console.log(`🔑  Variables    : baseUrl, token${allParams.length ? ", " + allParams.join(", ") : ""}`);
-  console.log(`✅  Saved        : ${outputPath}`);
-  console.log(`\n👉  Postman → Import → set {{baseUrl}} + {{token}} in Variables tab\n`);
+  console.log(`${m.box}  Total routes : ${routes.length}`);
+  console.log(`${m.dir}  Folders      : ${folders.join(", ")}`);
+  console.log(`${m.key}  Variables    : baseUrl, token${allParams.length ? ", " + allParams.join(", ") : ""}`);
+  console.log(`${m.ok}  Saved        : ${outputPath}`);
+  console.log(`\n${m.next}  Postman → Import → set {{baseUrl}} + {{token}} in Variables tab\n`);
 
   return 0;
 }
@@ -264,7 +288,7 @@ async function runDiff(resolvedProject, flags) {
       head: flags.head,
       mergeBase: flags.mergeBase,
       includeWorktree: flags.includeWorktree,
-      includeBodies: flags["no-bodies"] ? false : (flags.bodies ?? true),
+      includeBodies: flags.noBodies ? false : (flags.bodies ?? true),
     });
   } catch (err) {
     console.error(`\n❌  ${err.message}\n`);

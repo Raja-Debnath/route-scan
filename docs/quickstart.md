@@ -22,12 +22,25 @@ Open Postman → **Import** → drop the file in → set `baseUrl` and `token` i
 ## Pick another format
 
 ```bash
-npx @raja-debnath/route-scan --format bruno     # .bru files + environments/local.bru
+npx @raja-debnath/route-scan --format bruno     # .bru files + bruno.json + environments
 npx @raja-debnath/route-scan --format openapi   # OpenAPI 3.1 JSON
 npx @raja-debnath/route-scan --format curl      # runnable shell script
 npx @raja-debnath/route-scan --format httpie    # runnable httpie script
 npx @raja-debnath/route-scan --list              # plain text route list
 ```
+
+Every format carries the same routes and the same parameters — the path
+params, the query params, the headers and the body the scanner read from
+your code.
+
+## Open the Bruno collection
+
+```bash
+npx @raja-debnath/route-scan --format bruno --out ./api
+```
+
+Open the `api/bruno` folder in Bruno. The `local` environment holds `baseUrl`
+and `token`; the requests are grouped in folders, one `.bru` file each.
 
 ## See what changed
 

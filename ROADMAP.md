@@ -45,11 +45,12 @@ Full technical plan: `plan/audit-report.md` and `~/.claude/plans/lets-decide-the
 | Milestone | Version | Status | Gate result |
 |---|---|---|---|
 | M0 — Unblock | 1.0.1 | ✅ done | mounted-router fixture 100% · no `Authorization` on `/login` · no AI-tool text in `--list` · output never written into the scanned repo |
-| M1 — Accuracy engine | 1.1.0 | ✅ done | **36/36 routes, 100% precision, 100% recall across 16 fixtures** · deterministic across runs |
+| M1 — Accuracy engine | 1.1.0 | ✅ done | **85/85 routes, 100% precision, 100% recall across 32 fixtures** · deterministic across runs |
 | M2 — NestJS | 1.2.0 | ✅ done | `nestjs-basic` fixture at 1.00/1.00 · global prefix applied · module `controllers` resolved |
 | M3 — Request bodies | 1.4.0 | ✅ done | Zod, Joi, TypeScript DTO and JSON Schema bodies inferred · zero fabricated bodies · optional fields omitted by default |
 | M4 — Local diff | 1.4.0 | ✅ done | added / removed / changed + every breaking rule detected on a temp repo · merge-base correct · working tree untouched · no checkout, no network |
 | M5 — Formats 2–4 | 1.3.0 | ✅ done | Bruno, OpenAPI 3.1, curl and httpie all emit · `bash -n` clean · no invented response schemas |
+| M5.1 — Format fidelity | 1.4.1 | ✅ done | every `.bru` file parses with Bruno's own parser · the four formats carry the same params — path, query, headers, body · one auth decision in every builder |
 | M6 — Reach | 1.4.0 | 🟡 in progress | CI workflow, `docs/`, `CHANGELOG.md` done · demo GIF and README accuracy check still open |
 | M7 — Launch | — | ⏳ planned | — |
 
@@ -144,6 +145,26 @@ Cover developers who do not use Postman.
 | **Bruno** | `.bru` per request in resource folders + `environments/local.bru`; `auth: bearer` on protected routes, `auth: none` on auth routes; `body: json` only when resolved | Every file has `meta` + one method block; env vars match URLs; opens in the Bruno app |
 | **OpenAPI 3.1** | Spec export; `requestBody` from M3 schemas; `components.schemas`; `security` per route; **no invented response schemas** | Validates against the vendored 3.1 schema in CI; every route once |
 | **curl / httpie** | Runnable scripts; `BASE_URL`/`TOKEN` env defaults; body only when resolved | `bash -n` clean; every URL resolves against a local mock |
+
+---
+
+### M5.1 — Format fidelity · `v1.4.1` ✅
+
+The four formats carry the same routes, the same parameters and the same auth.
+
+- The Bruno collection is written in Bruno's own grammar: the request block
+  holds only the url, the body type and the auth type; the payload, the
+  credentials and the parameters live in their own blocks. Every generated
+  file is parsed with Bruno's language parser in the test suite.
+- The query params and the headers of a route are read from the code —
+  `@Query('…')` and `@Headers('…')` in NestJS, `req.query.…` in Express — and
+  reach all four formats.
+- One auth decision for every builder: the code first, the path second.
+- The OpenAPI spec declares its query and header parameters; the curl and
+  httpie scripts pass them on the url and as a header.
+
+**Gate:** every `.bru` file parses with Bruno's parser · the four formats
+carry the same parameters · the auth of a route is the same in all of them.
 
 ---
 

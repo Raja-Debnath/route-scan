@@ -95,6 +95,28 @@ path, not resolved through a wildcard.
 through your own barrel (`export { Get } from "@nestjs/common"`) is not
 recognised as a route decorator.
 
+## Parameters
+
+**A query param with no name is not reported.**
+```ts
+@Get() list(@Query() filters: Filters) {}
+```
+`@Query()` without a name means *all* query params. Their names cannot be
+known statically, so none are reported — nothing is invented.
+
+**A header read through a variable is not reported.**
+```ts
+@Get() read(@Headers("x-request-id") id: string) {}   // found
+@Get() read(@Headers() headers: Record<string, string>) {}  // not found
+```
+The same holds for a header read off an Express request through a
+computed key: `req.headers[name]` is not a named header.
+
+**A NestJS body bound to a plain object is not a schema.**
+`@Body() body: { a: string }` is an inline type, not a class. It is read
+as a shape when the type annotation is present, but a body typed `any` or
+`unknown` resolves to no schema.
+
 ## Request bodies
 
 **Unresolved schemas produce no body.** Not a placeholder, not a guess — the
@@ -110,6 +132,11 @@ structures fall back to an `object` type with no properties.
 
 **Response bodies are never inferred.** The scanner has no static knowledge of
 what a handler returns. OpenAPI operations get a plain `200`.
+
+**A file upload is written as a JSON body.** A route whose handler reads a
+file through `multer` (`upload.single("file")`) is a `multipart/form-data`
+request, but the scanner does not follow the middleware to the body type. The
+body is emitted as JSON — replace it by hand, or drop the body key.
 
 ## Change detection
 

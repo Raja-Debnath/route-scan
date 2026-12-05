@@ -5,7 +5,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { parseArgs } from "../src/utils/helpers.js";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CLI = path.join(HERE, "..", "bin", "cli.js");
+const FIXTURE = path.join(HERE, "fixtures", "edge-nestjs-params");
+
+/**
+ * Run the CLI and capture its output.
+ */
+function runCli(args) {
+  return execFileSync(process.execPath, [CLI, ...args], { encoding: "utf-8" });
+}
 
 test("every documented flag reaches the flag object", () => {
   const { flags } = parseArgs([
@@ -70,4 +85,23 @@ test("an unknown format is a usage error", () => {
 
 test("an extra positional argument is a usage error", () => {
   assert.throws(() => parseArgs(["one", "two"]), /Unexpected argument/);
+});
+
+test("the json output carries the query params and the headers", () => {
+  const output = runCli([FIXTURE, "--json"]);
+  const report = JSON.parse(output);
+
+  const list = report.routes.find(r => r.fullPath === "/users");
+  assert.deepEqual(list.query.map(q => q.name).sort(), ["locale", "page"]);
+
+  const create = report.routes.find(r => r.method === "POST");
+  assert.deepEqual(create.headers.map(h => h.name), ["idempotency-key"]);
+});
+
+test("--no-color prints the output without the symbols", () => {
+  const plain = runCli([FIXTURE, "--no-color", "--out", "/tmp/route-scan-no-color"]);
+  assert.doesNotMatch(plain, /[✅📦📁🔑👉]/);
+
+  const colourful = runCli([FIXTURE, "--out", "/tmp/route-scan-colour"]);
+  assert.match(colourful, /[✅📦]/);
 });
