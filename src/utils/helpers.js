@@ -181,6 +181,15 @@ const AUTH_LIKE_SEGMENTS = new Set([
 ]);
 
 /**
+ * Path segments that mark a route as open to everyone.
+ *
+ * A route under /public is reachable without a token, whatever its name
+ * says. The segment has to stand on its own: /api/v1/public/taxonomy is
+ * public, but /api/v1/publisher is not.
+ */
+const PUBLIC_SEGMENTS = new Set(["public"]);
+
+/**
  * Is this route a public auth endpoint?
  * Matches on any path segment, so /api/v1/auth/login is caught.
  * @param {string} routePath
@@ -190,4 +199,73 @@ export function isAuthLikeRoute(routePath) {
     .split("/")
     .filter(Boolean)
     .some(segment => AUTH_LIKE_SEGMENTS.has(segment.toLowerCase()));
+}
+
+/**
+ * Is this route open to everyone?
+ *
+ * A path segment of "public" makes the route open. A route under an auth
+ * path is not public — /public/auth/logout still needs a token.
+ *
+ * @param {string} routePath
+ */
+export function isPublicRoute(routePath) {
+  const segments = String(routePath)
+    .split("/")
+    .filter(Boolean)
+    .map(segment => segment.toLowerCase());
+
+  if (!segments.some(segment => PUBLIC_SEGMENTS.has(segment))) return false;
+  if (segments.some(segment => AUTH_LIKE_SEGMENTS.has(segment))) return false;
+
+  return true;
+}
+
+/**
+ * Path segments of the operational endpoints — the ones a probe or a
+ * scraper calls without a token.
+ */
+const OPS_SEGMENTS = new Set([
+  "health", "healthz", "ready", "readiness", "live", "liveness", "ping", "metrics",
+]);
+
+/**
+ * Is this route an operational endpoint?
+ *
+ * @param {string} routePath
+ */
+export function isOpsRoute(routePath) {
+  return String(routePath)
+    .split("/")
+    .filter(Boolean)
+    .some(segment => OPS_SEGMENTS.has(segment.toLowerCase()));
+}
+
+/**
+ * The auth a request should carry: "none" or "bearer".
+ *
+ * The code decides first. A route that asks for authentication — a guard in
+ * Express, a decorator in NestJS — needs a token. A route that says it is
+ * open — an explicit @Public() in NestJS — needs none.
+ *
+ * When the code says nothing, the path decides: an auth endpoint, a public
+ * segment and an operational endpoint are open, everything else gets a
+ * token. Sending a token to an open route is harmless; leaving it out of a
+ * protected route breaks the request.
+ *
+ * @param {{ fullPath?: string, framework?: string, auth?: { required: boolean | null } }} route
+ * @returns {"none" | "bearer"}
+ */
+export function authDecision(route) {
+  const required = route.auth?.required;
+  const path = route.fullPath || "";
+
+  if (required === true) return "bearer";
+  if (required === false && route.framework === "nestjs") return "none";
+
+  if (isAuthLikeRoute(path)) return "none";
+  if (isPublicRoute(path)) return "none";
+  if (isOpsRoute(path)) return "none";
+
+  return "bearer";
 }

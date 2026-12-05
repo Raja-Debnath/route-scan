@@ -11,11 +11,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Bruno collection carries a `bruno.json`, so Bruno opens the folder as a
   collection. Without it, the folder is not importable.
+- Path params of a Bruno request are declared in a `params:path` block and the
+  url uses Bruno's `:name` placeholders, so they show up as editable params.
+- Every Bruno request carries a `docs` block with the route and the file and
+  line it came from.
+- Every generated `.bru` file is checked against Bruno's own language parser
+  in the test suite, so an unopenable collection fails the build.
 
 ### Fixed
 
-- The JSON body in a Bruno request is indented inside its `body: json` block,
-  the way Bruno writes it.
+- The Bruno files were written in a form Bruno cannot read. The request block
+  held the payload and the credentials inline (`body: json { … }`,
+  `auth: bearer { … }`); Bruno expects a single-line flag there and the
+  payload and the credentials in their own `body:json` and `auth:bearer`
+  blocks. The collection file also carried a `request` block, which is not a
+  block Bruno knows. Bruno showed a red marker on every file.
+- The auth of a request now follows the code before the path. A NestJS route
+  that asks for authentication — `@RequireAuthentication`, `@RequireRoles`,
+  `@UseGuards(…)` — gets a token even when its path says otherwise, and an
+  explicit `@Public()` gets none. A route under a `public` segment or on an
+  operational path — `/health`, `/ready`, `/metrics` — is treated as open.
 
 The scanner no longer reports a route at a **guessed** path. Three rules
 apply, and they match what NestJS itself does:

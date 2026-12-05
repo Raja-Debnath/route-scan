@@ -120,12 +120,50 @@ test("bruno: auth-like route has no auth, others use the token", () => {
   assert.match(list, /token: \{\{token\}\}/);
 });
 
-test("bruno: a resolved body is indented inside the body block", () => {
+test("bruno: the payload lives in its own body:json block", () => {
   const route = { method: "POST", fullPath: "/api/users", folder: "users", body: { example: { name: "string" } } };
   const { files } = buildBrunoCollection("demo", [route]);
   const content = Object.values(files).find(c => c.includes("/api/users"));
 
-  assert.match(content, /body: json \{\n {4}\{\n {6}"name": "string"\n {4}\}\n {2}\}/);
+  // The request block carries only the flag.
+  assert.match(content, /post \{\n {2}url: \{\{baseUrl\}\}\/api\/users\n {2}body: json\n {2}auth: bearer\n\}/);
+  // The payload is a separate block.
+  assert.match(content, /body:json \{\n {2}\{\n {4}"name": "string"\n {2}\}\n\}/);
+});
+
+test("bruno: the credentials live in their own auth:bearer block", () => {
+  const route = { method: "GET", fullPath: "/api/users", folder: "users" };
+  const { files } = buildBrunoCollection("demo", [route]);
+  const content = Object.values(files).find(c => c.includes("/api/users"));
+
+  assert.match(content, /auth: bearer\n\}/);
+  assert.match(content, /auth:bearer \{\n {2}token: \{\{token\}\}\n\}/);
+});
+
+test("bruno: path params are declared and use Bruno's :name form", () => {
+  const route = { method: "GET", fullPath: "/api/users/:id", folder: "users", params: ["id"] };
+  const { files } = buildBrunoCollection("demo", [route]);
+  const content = Object.values(files).find(c => c.includes("/api/users"));
+
+  assert.match(content, /url: \{\{baseUrl\}\}\/api\/users\/:id/);
+  assert.match(content, /params:path \{\n {2}id: \{\{id\}\}\n\}/);
+});
+
+test("bruno: a public route carries no auth", () => {
+  const route = { method: "GET", fullPath: "/api/v1/public/catalog", folder: "catalog" };
+  const { files } = buildBrunoCollection("demo", [route]);
+  const content = Object.values(files).find(c => c.includes("/api/v1/public/catalog"));
+
+  assert.match(content, /auth: none/);
+  assert.doesNotMatch(content, /auth:bearer/);
+});
+
+test("bruno: every request carries a docs block with its source", () => {
+  const route = { method: "GET", fullPath: "/api/users", folder: "users", file: "src/users.ts", line: 12 };
+  const { files } = buildBrunoCollection("demo", [route]);
+  const content = Object.values(files).find(c => c.includes("/api/users"));
+
+  assert.match(content, /docs \{\n {2}GET \/api\/users\n {2}Source: src\/users\.ts:12\n\}/);
 });
 
 test("bruno: a route with no schema carries body: none", () => {

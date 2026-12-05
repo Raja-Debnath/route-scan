@@ -259,3 +259,61 @@ reported without the flag.
 | auth requirement added | breaking | yes |
 | auth requirement removed | non-breaking | no |
 | handler moved | info | no |
+
+## The Bruno collection
+
+`route-scan --format bruno` writes a folder Bruno opens as a collection:
+
+```
+bruno/
+├── bruno.json
+├── collection.bru
+├── environments/local.bru
+└── <folder>/
+    └── <request>.bru
+```
+
+Each request file follows Bruno's own layout — the request block holds only
+the url, the body type and the auth type, everything else lives in its own
+block:
+
+```
+meta {
+  name: Get Seller Application
+  type: http
+  seq: 88
+}
+
+get {
+  url: {{baseUrl}}/api/v1/seller/application/:sellerId
+  body: none
+  auth: bearer
+}
+
+params:path {
+  sellerId: {{sellerId}}
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+docs {
+  GET /api/v1/seller/application/:sellerId
+  Source: apps/api/src/surfaces/seller/seller-onboarding.controller.ts:555
+}
+```
+
+| block | when it is written |
+|---|---|
+| `params:path` | the route has path params |
+| `params:query` | the route reads query params |
+| `auth:bearer` | the route is protected |
+| `body:json` | a request body was resolved from your schemas |
+| `docs` | always — it holds the route and its source line |
+
+The request block carries `body: none` when no schema was resolved. Nothing is
+invented to fill it.
+
+The `local` environment holds `baseUrl` and `token`. Set `baseUrl` to where
+your server listens and paste your token into `token`.

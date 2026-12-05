@@ -1,7 +1,7 @@
 {
   "name": "@raja-debnath/route-scan",
   "version": "1.4.0",
-  "description": "Zero-config CLI that scans Express and NestJS projects and generates Postman, Bruno, OpenAPI and curl artifacts \u2014 no spec, no config, fully offline.",
+  "description": "Zero-config CLI that scans Express and NestJS projects and generates Postman, Bruno, OpenAPI and curl artifacts — no spec, no config, fully offline.",
   "type": "module",
   "main": "src/index.js",
   "exports": {
@@ -71,5 +71,8 @@
   "homepage": "https://github.com/Raja-Debnath/route-scan#readme",
   "bugs": {
     "url": "https://github.com/Raja-Debnath/route-scan/issues"
+  },
+  "devDependencies": {
+    "@usebruno/lang": "^0.42.0"
   }
 }

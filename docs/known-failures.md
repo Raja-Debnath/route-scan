@@ -81,10 +81,10 @@ sees auth evidence attached to the route's own registration. Such routes are
 reported as *not* protected. This affects the auth inference in
 `route-scan diff`, not the route list itself.
 
-**NestJS controllers are only routes when a module registers them.** A
-controller in no `@Module` is skipped — matching Nest, which never mounts it.
-When a project has no `@Module` at all, every controller is reported instead
-of nothing.
+**A NestJS controller that no module registers is reported, and flagged.** It
+may be registered at runtime, so the route is not dropped. `--no-orphans`
+skips it. When a project has no `@Module` at all, every controller is
+reported without the flag.
 
 **NestJS global prefix excludes are matched literally.**
 `app.setGlobalPrefix("api", { exclude: ["health"] })` keeps `/health` off the

@@ -2,7 +2,7 @@
 // Copyright (c) 2025 Raja Debnath (https://github.com/Raja-Debnath)
 // MIT License
 
-import { isAuthLikeRoute } from "../utils/helpers.js";
+import { authDecision } from "../utils/helpers.js";
 import { requestNameFor } from "./request-name.js";
 
 // ── URL builder ──────────────────────────────────────────────────────────────
@@ -34,8 +34,8 @@ const NO_AUTH = { type: "noauth" };
  * Auth for a single request.
  * Public auth endpoints get noauth — a login call must not send an empty bearer.
  */
-function authForRoute(routePath) {
-  return isAuthLikeRoute(routePath) ? NO_AUTH : BEARER_AUTH;
+function authForRoute(route) {
+  return authDecision(route) === "none" ? NO_AUTH : BEARER_AUTH;
 }
 
 // ── Body ──────────────────────────────────────────────────────────────────────
@@ -94,7 +94,7 @@ export function buildPostmanCollection(projectName, routes, opts = {}) {
       const request = {
         method: r.method,
         url:    buildPostmanUrl(r.fullPath),
-        auth:   authForRoute(r.fullPath),
+        auth:   authForRoute(r),
       };
 
       const body = buildRequestBody(r);
