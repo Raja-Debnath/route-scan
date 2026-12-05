@@ -212,9 +212,19 @@ export function scanFiles(files, projectPath, opts = {}) {
     });
   }
 
-  // Query parameters read by the handler.
+  // Query parameters read by the handler. A NestJS route names them in a
+  // decorator, an Express route reads them off the request.
   for (const target of bodyTargets) {
-    target.route.query = queryParamsOf(target.registration.handler);
+    const fromHandler = queryParamsOf(target.registration.handler).map(name => ({
+      name,
+      required: false,
+      source: "usage",
+      confidence: "high",
+    }));
+
+    const named = target.route.query ?? [];
+    const names = new Set(named.map(item => item.name));
+    target.route.query = [...named, ...fromHandler.filter(item => !names.has(item.name))];
 
     // A NestJS route carries the auth its decorators state. The Express
     // heuristics do not apply to it.

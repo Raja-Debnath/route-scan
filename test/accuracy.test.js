@@ -72,6 +72,24 @@ for (const name of fixtureCases()) {
       );
     }
 
+    // The query params and the headers a route reads.
+    for (const expectation of expected.params ?? []) {
+      const key = `${expectation.method} ${expectation.path}`;
+      const route = routes.find(r => `${r.method} ${r.fullPath}` === key);
+      assert.ok(route, `no route for ${key} in ${name}`);
+
+      assert.deepEqual(
+        (route.query ?? []).map(q => q.name).sort(),
+        (expectation.query ?? []).slice().sort(),
+        `query params wrong in ${name}: ${key}`
+      );
+      assert.deepEqual(
+        (route.headers ?? []).map(h => h.name).sort(),
+        (expectation.headers ?? []).slice().sort(),
+        `headers wrong in ${name}: ${key}`
+      );
+    }
+
     for (const route of routes) {
       const key = `${route.method} ${route.fullPath}`;
       assert.equal(

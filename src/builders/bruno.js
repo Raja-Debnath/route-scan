@@ -35,6 +35,15 @@ function indent(text, spaces = 2) {
 }
 
 /**
+ * A variable name Bruno accepts — letters, digits and underscores.
+ *
+ *   idempotency-key → idempotency_key
+ */
+function varName(name) {
+  return String(name).replace(/[^A-Za-z0-9_]/g, "_");
+}
+
+/**
  * The path of a route, with its params in Bruno's `:name` form.
  *
  * Bruno substitutes the values of `params:path` into these placeholders.
@@ -56,7 +65,7 @@ function pathParams(route) {
 function queryParams(route) {
   return (route.query ?? [])
     .filter(item => item && item.name && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(item.name))
-    .map(item => ({ name: item.name, value: item.value ?? `{{${item.name}}}` }));
+    .map(item => ({ name: item.name, value: item.value ?? `{{${varName(item.name)}}}` }));
 }
 
 /**
@@ -174,6 +183,17 @@ export function buildBrunoCollection(projectName, routes, opts = {}) {
       blocks.push([
         "params:path {",
         ...params.map(name => `  ${name}: {{${name}}}`),
+        "}",
+        "",
+      ].join("\n"));
+    }
+
+    const headers = (route.headers ?? [])
+      .filter(item => item && item.name && /^[A-Za-z0-9_-]+$/.test(item.name));
+    if (headers.length) {
+      blocks.push([
+        "headers {",
+        ...headers.map(item => `  ${item.name}: ${item.value ?? `{{${varName(item.name)}}}`}`),
         "}",
         "",
       ].join("\n"));

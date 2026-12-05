@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The query params and the headers of a route are read from the code. A
+  NestJS handler names them — `@Query('locale')`, `@Headers('idempotency-key')`
+  — and an Express handler reads them off the request. Both reach the
+  collection: Bruno writes a `params:query` and a `headers` block, Postman
+  writes the query and the header.
 - The Bruno collection carries a `bruno.json`, so Bruno opens the folder as a
   collection. Without it, the folder is not importable.
 - Path params of a Bruno request are declared in a `params:path` block and the

@@ -86,6 +86,44 @@ function decoratorName(node, aliases, namespaces, wanted = null) {
 }
 
 /**
+ * The query and header params a handler reads.
+ *
+ *   @Query('categoryId')  → a query param
+ *   @Headers('idempotency-key')  → a header
+ *
+ * The decorator may be imported under an alias or used through a namespace,
+ * so the name is resolved the same way a route decorator is.
+ *
+ * @param {object} method - the method AST node
+ * @param {Map<string,string>} aliases
+ * @param {Set<string>} namespaces
+ * @returns {{ query: string[], headers: string[] }}
+ */
+function handlerParamsOf(method, aliases, namespaces) {
+  const query = [];
+  const headers = [];
+
+  for (const param of method?.params ?? []) {
+    for (const decorator of param.decorators || []) {
+      const expression = decorator.expression;
+      if (!t.isCallExpression(expression)) continue;
+
+      const name = canonicalName(expression.callee, aliases, namespaces);
+      if (name !== "Query" && name !== "Headers") continue;
+
+      const argument = expression.arguments[0];
+      const value = literalString(argument);
+      if (!value) continue;
+
+      if (name === "Query") query.push(value);
+      else headers.push(value);
+    }
+  }
+
+  return { query: [...new Set(query)], headers: [...new Set(headers)] };
+}
+
+/**
  * Canonical name behind a decorator reference.
  */
 function canonicalName(reference, aliases, namespaces) {
@@ -528,6 +566,7 @@ export function extractNestFacts(ast, file = null, graph = null) {
       const routes = [];
 
       for (const member of decoratedMethods(node, aliases, namespaces, classes, constants, file, graph)) {
+        const params = handlerParamsOf(member.member, aliases, namespaces);
         routes.push({
           method: METHOD_DECORATORS[member.methodName],
           path: member.path,
@@ -536,6 +575,8 @@ export function extractNestFacts(ast, file = null, graph = null) {
           auth: member.auth,
           line: member.member.loc?.start.line,
           handler: member.member,
+          query: params.query,
+          headers: params.headers,
         });
       }
 
@@ -770,6 +811,8 @@ export function nestRoutesFromFacts(entries, projectPath) {
           folder,
           line:     route.line,
           params:   extractParams(fullPath),
+          query:    route.query.map(name => ({ name, required: false, source: "decorator", confidence: "high" })),
+          headers:  route.headers.map(name => ({ name, required: false, source: "decorator", confidence: "high" })),
           instance: controller.className,
           framework: "nestjs",
           unregistered,

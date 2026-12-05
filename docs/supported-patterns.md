@@ -307,7 +307,8 @@ docs {
 | block | when it is written |
 |---|---|
 | `params:path` | the route has path params |
-| `params:query` | the route reads query params |
+| `params:query` | the route reads query params — `@Query('locale')` in NestJS, `req.query.locale` in Express |
+| `headers` | the route reads a header — `@Headers('idempotency-key')` in NestJS |
 | `auth:bearer` | the route is protected |
 | `body:json` | a request body was resolved from your schemas |
 | `docs` | always — it holds the route and its source line |

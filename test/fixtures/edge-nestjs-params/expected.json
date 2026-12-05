@@ -1,0 +1,13 @@
+{
+  "routes": [
+    { "method": "GET", "path": "/users" },
+    { "method": "GET", "path": "/users/:id" },
+    { "method": "POST", "path": "/users" }
+  ],
+  "params": [
+    { "method": "GET", "path": "/users", "query": ["page", "locale"], "headers": [] },
+    { "method": "GET", "path": "/users/:id", "query": ["include"], "headers": [] },
+    { "method": "POST", "path": "/users", "query": [], "headers": ["idempotency-key"] }
+  ],
+  "forbidden": []
+}

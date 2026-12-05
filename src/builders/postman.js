@@ -7,18 +7,37 @@ import { requestNameFor } from "./request-name.js";
 
 // ── URL builder ──────────────────────────────────────────────────────────────
 
-function buildPostmanUrl(routePath) {
+/**
+ * A variable name Postman accepts — letters, digits and underscores.
+ */
+function varName(name) {
+  return String(name).replace(/[^A-Za-z0-9_]/g, "_");
+}
+
+function buildPostmanUrl(routePath, query = []) {
   const pathSegments = routePath
     .replace(/^\/+/, "")
     .split("/")
     .filter(Boolean)
     .map(s => s.startsWith(":") ? `{{${s.slice(1)}}}` : s);
 
-  return {
-    raw:  `{{baseUrl}}${routePath.replace(/:([a-zA-Z_]+)/g, "{{$1}}")}`,
+  const raw = `{{baseUrl}}${routePath.replace(/:([a-zA-Z_]+)/g, "{{$1}}")}`;
+
+  const url = {
+    raw,
     host: ["{{baseUrl}}"],
     path: pathSegments,
   };
+
+  if (query.length) {
+    url.query = query.map(item => ({
+      key: item.name,
+      value: item.value ?? `{{${varName(item.name)}}}`,
+      description: item.description ?? "",
+    }));
+  }
+
+  return url;
 }
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
@@ -75,10 +94,20 @@ export function buildPostmanCollection(projectName, routes, opts = {}) {
     ),
   ];
 
+  const queryNames = [
+    ...new Set(routes.flatMap(r => (r.query ?? []).map(q => varName(q.name)))),
+  ];
+
+  const headerNames = [
+    ...new Set(routes.flatMap(r => (r.headers ?? []).map(h => varName(h.name)))),
+  ];
+
   const variables = [
     { key: "baseUrl", value: baseUrl, type: "string" },
     { key: "token",   value: "",      type: "string" },
     ...allParams.map(p => ({ key: p, value: "", type: "string" })),
+    ...queryNames.map(q => ({ key: q, value: "", type: "string" })),
+    ...headerNames.map(h => ({ key: h, value: "", type: "string" })),
   ];
 
   // Group routes by folder
@@ -93,9 +122,16 @@ export function buildPostmanCollection(projectName, routes, opts = {}) {
     item: folderRoutes.map(r => {
       const request = {
         method: r.method,
-        url:    buildPostmanUrl(r.fullPath),
+        url:    buildPostmanUrl(r.fullPath, r.query ?? []),
         auth:   authForRoute(r),
       };
+
+      const headers = (r.headers ?? []).map(item => ({
+        key: item.name,
+        value: item.value ?? `{{${varName(item.name)}}}`,
+        type: "text",
+      }));
+      if (headers.length) request.header = headers;
 
       const body = buildRequestBody(r);
       if (body) request.body = body;
