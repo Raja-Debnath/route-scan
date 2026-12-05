@@ -11,9 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The query params and the headers of a route are read from the code. A
   NestJS handler names them — `@Query('locale')`, `@Headers('idempotency-key')`
-  — and an Express handler reads them off the request. Both reach the
-  collection: Bruno writes a `params:query` and a `headers` block, Postman
-  writes the query and the header.
+  — and an Express handler reads them off the request. All four output
+  formats carry them: Bruno writes a `params:query` and a `headers` block,
+  Postman writes the query and the header, OpenAPI declares them as
+  parameters, and the curl and httpie scripts pass them on the url and as
+  a header.
 - The Bruno collection carries a `bruno.json`, so Bruno opens the folder as a
   collection. Without it, the folder is not importable.
 - Path params of a Bruno request are declared in a `params:path` block and the
@@ -36,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `@UseGuards(…)` — gets a token even when its path says otherwise, and an
   explicit `@Public()` gets none. A route under a `public` segment or on an
   operational path — `/health`, `/ready`, `/metrics` — is treated as open.
+  Every builder reads the same decision now, so the Postman collection, the
+  OpenAPI spec and the scripts agree with Bruno.
 
 The scanner no longer reports a route at a **guessed** path. Three rules
 apply, and they match what NestJS itself does:

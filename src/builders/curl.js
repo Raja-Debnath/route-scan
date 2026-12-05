@@ -2,7 +2,7 @@
 // Copyright (c) 2025 Raja Debnath (https://github.com/Raja-Debnath)
 // MIT License
 
-import { isAuthLikeRoute } from "../utils/helpers.js";
+import { authDecision } from "../utils/helpers.js";
 import { requestNameFor } from "./request-name.js";
 import { VERSION } from "../utils/version.js";
 
@@ -35,6 +35,29 @@ function urlWithVars(routePath) {
 }
 
 /**
+ * The query params a route reads.
+ */
+function queryOf(route) {
+  return (route.query ?? []).filter(item => item && item.name);
+}
+
+/**
+ * The headers a route reads.
+ */
+function headersOf(route) {
+  return (route.headers ?? []).filter(item => item && item.name);
+}
+
+/**
+ * The query string of a route, with shell variables.
+ */
+function queryString(route) {
+  const query = queryOf(route);
+  if (!query.length) return "";
+  return "?" + query.map(item => `${item.name}=\${${paramVar(item.name)}}`).join("&");
+}
+
+/**
  * Build a runnable curl script.
  *
  * @param {string} projectName
@@ -47,11 +70,19 @@ export function buildCurlScript(projectName, routes, opts = {}) {
   const lines = [HEADER];
 
   const allParams = [...new Set(routes.flatMap(r => paramsOf(r.fullPath)))];
+  const allQuery = [...new Set(routes.flatMap(r => queryOf(r).map(q => q.name)))];
 
   lines.push(`BASE_URL="\${BASE_URL:-${baseUrl}}"`, `TOKEN="\${TOKEN:-}"`, "");
 
   if (allParams.length) {
     for (const name of allParams) {
+      lines.push(`${paramVar(name)}="\${${paramVar(name)}:-}"`);
+    }
+    lines.push("");
+  }
+
+  if (allQuery.length) {
+    for (const name of allQuery) {
       lines.push(`${paramVar(name)}="\${${paramVar(name)}:-}"`);
     }
     lines.push("");
@@ -70,11 +101,15 @@ export function buildCurlScript(projectName, routes, opts = {}) {
 
     const parts = [
       `curl -sS -X ${method}`,
-      `"$BASE_URL${urlWithVars(route.fullPath)}"`,
+      `"$BASE_URL${urlWithVars(route.fullPath)}${queryString(route)}"`,
     ];
 
-    if (!isAuthLikeRoute(route.fullPath)) {
+    if (authDecision(route) === "bearer") {
       parts.push(`-H "Authorization: Bearer $TOKEN"`);
+    }
+
+    for (const header of headersOf(route)) {
+      parts.push(`-H "${header.name}: \${${paramVar(header.name)}}"`);
     }
 
     if (route.body?.example) {
@@ -104,11 +139,19 @@ export function buildHttpieScript(projectName, routes, opts = {}) {
   const lines = [HEADER];
 
   const allParams = [...new Set(routes.flatMap(r => paramsOf(r.fullPath)))];
+  const allQuery = [...new Set(routes.flatMap(r => queryOf(r).map(q => q.name)))];
 
   lines.push(`BASE_URL="\${BASE_URL:-${baseUrl}}"`, `TOKEN="\${TOKEN:-}"`, "");
 
   if (allParams.length) {
     for (const name of allParams) {
+      lines.push(`${paramVar(name)}="\${${paramVar(name)}:-}"`);
+    }
+    lines.push("");
+  }
+
+  if (allQuery.length) {
+    for (const name of allQuery) {
       lines.push(`${paramVar(name)}="\${${paramVar(name)}:-}"`);
     }
     lines.push("");
@@ -120,15 +163,25 @@ export function buildHttpieScript(projectName, routes, opts = {}) {
 
     lines.push(`# ── ${method} ${route.fullPath} ─ ${name}`);
 
-    const parts = [`http ${method}`, `"$BASE_URL${urlWithVars(route.fullPath)}"`];
+    const parts = [`http ${method}`, `"$BASE_URL${urlWithVars(route.fullPath)}${queryString(route)}"`];
 
-    if (!isAuthLikeRoute(route.fullPath)) {
+    if (authDecision(route) === "bearer") {
       parts.push(`Authorization:"Bearer $TOKEN"`);
     }
 
+    for (const header of headersOf(route)) {
+      parts.push(`${header.name}:"\${${paramVar(header.name)}}"`);
+    }
+
     if (route.body?.example && typeof route.body.example === "object") {
+      // httpie sends key=value as a JSON body. An object or an array needs
+      // the raw form: key:='[...]'.
       for (const [key, value] of Object.entries(route.body.example)) {
-        parts.push(`${key}="${value}"`);
+        if (value !== null && typeof value === "object") {
+          parts.push(`${key}:='${JSON.stringify(value)}'`);
+        } else {
+          parts.push(`${key}="${value}"`);
+        }
       }
     }
 

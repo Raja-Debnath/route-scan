@@ -260,6 +260,21 @@ reported without the flag.
 | auth requirement removed | non-breaking | no |
 | handler moved | info | no |
 
+## The four output formats
+
+Every format carries the same routes and the same parameters — the path
+params, the query params, the headers and the body the scanner resolved.
+
+| format | path params | query params | headers | body |
+|---|---|---|---|---|
+| Postman | `{{id}}` in the url | `url.query` | `request.header` | `request.body` |
+| Bruno | `params:path` | `params:query` | `headers` | `body:json` |
+| OpenAPI 3.1 | `parameters` (`in: path`) | `parameters` (`in: query`) | `parameters` (`in: header`) | `requestBody` |
+| curl / httpie | shell variables | on the url | a `-H` flag | `-d` / `key=value` |
+
+A body is written only where a schema was resolved. Nothing is invented to
+fill an empty one.
+
 ## The Bruno collection
 
 `route-scan --format bruno` writes a folder Bruno opens as a collection:

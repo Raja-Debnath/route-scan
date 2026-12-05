@@ -268,6 +268,56 @@ test("httpie: script uses http with the same urls", () => {
   assert.match(script, /Authorization:"Bearer \$TOKEN"/);
 });
 
+test("openapi: query and header params are declared", () => {
+  const route = {
+    method: "GET",
+    fullPath: "/api/users/:id",
+    folder: "users",
+    params: ["id"],
+    query: [{ name: "locale" }],
+    headers: [{ name: "idempotency-key" }],
+  };
+  const spec = buildOpenApiSpec("demo", [route]);
+  const operation = spec.paths["/api/users/{id}"].get;
+
+  assert.deepEqual(operation.parameters.map(p => [p.name, p.in]), [
+    ["id", "path"],
+    ["locale", "query"],
+    ["idempotency-key", "header"],
+  ]);
+});
+
+test("curl: query params and headers reach the request", () => {
+  const route = {
+    method: "GET",
+    fullPath: "/api/users",
+    folder: "users",
+    query: [{ name: "locale" }],
+    headers: [{ name: "idempotency-key" }],
+  };
+  const script = buildCurlScript("demo", [route]);
+  const block = script.split("# ── GET /api/users ─")[1].split("# ──")[0];
+
+  assert.match(block, /\?locale=\$\{LOCALE\}/);
+  assert.match(block, /-H "idempotency-key: \$\{IDEMPOTENCY_KEY\}"/);
+  assert.match(script, /LOCALE="\$\{LOCALE:-\}"/);
+});
+
+test("httpie: query params and headers reach the request", () => {
+  const route = {
+    method: "GET",
+    fullPath: "/api/users",
+    folder: "users",
+    query: [{ name: "locale" }],
+    headers: [{ name: "idempotency-key" }],
+  };
+  const script = buildHttpieScript("demo", [route]);
+  const block = script.split("# ── GET /api/users ─")[1].split("# ──")[0];
+
+  assert.match(block, /\?locale=\$\{LOCALE\}/);
+  assert.match(block, /idempotency-key:"\$\{IDEMPOTENCY_KEY\}"/);
+});
+
 // ── Naming ────────────────────────────────────────────────────────────────────
 
 test("request names read like a human wrote them", () => {

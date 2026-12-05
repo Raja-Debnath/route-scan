@@ -2,7 +2,7 @@
 // Copyright (c) 2025 Raja Debnath (https://github.com/Raja-Debnath)
 // MIT License
 
-import { isAuthLikeRoute } from "../utils/helpers.js";
+import { authDecision } from "../utils/helpers.js";
 import { requestNameFor } from "./request-name.js";
 import { VERSION } from "../utils/version.js";
 
@@ -24,6 +24,39 @@ function pathParameters(routePath) {
     required: true,
     schema: { type: "string" },
   }));
+}
+
+/**
+ * The query and the header parameters of a route.
+ *
+ * A NestJS handler names them in a decorator — @Query('locale'),
+ * @Headers('idempotency-key') — and an Express handler reads them off the
+ * request.
+ */
+function otherParameters(route) {
+  const parameters = [];
+
+  for (const item of route.query ?? []) {
+    if (!item?.name) continue;
+    parameters.push({
+      name: item.name,
+      in: "query",
+      required: false,
+      schema: { type: "string" },
+    });
+  }
+
+  for (const item of route.headers ?? []) {
+    if (!item?.name) continue;
+    parameters.push({
+      name: item.name,
+      in: "header",
+      required: false,
+      schema: { type: "string" },
+    });
+  }
+
+  return parameters;
 }
 
 /**
@@ -85,7 +118,7 @@ export function buildOpenApiSpec(projectName, routes, opts = {}) {
       },
     };
 
-    const parameters = pathParameters(route.fullPath);
+    const parameters = [...pathParameters(route.fullPath), ...otherParameters(route)];
     if (parameters.length) operation.parameters = parameters;
 
     // Request body — only when a schema was actually resolved.
@@ -103,8 +136,8 @@ export function buildOpenApiSpec(projectName, routes, opts = {}) {
       };
     }
 
-    // Security — public auth endpoints have none.
-    if (isAuthLikeRoute(route.fullPath)) {
+    // Security — a route that is open gets none.
+    if (authDecision(route) === "none") {
       operation.security = [];
     } else {
       operation.security = [{ bearerAuth: [] }];
